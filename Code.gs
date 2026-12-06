@@ -8,8 +8,8 @@ const APP_CONFIG = {
 };
 
 /**
- * Entrada do aplicativo. A interface é carregada do repositório GitHub privado.
- * O token do GitHub fica somente nas Propriedades do Script, nunca no HTML.
+ * Entrada do aplicativo. A interface é carregada do repositório GitHub público.
+ * Nenhuma chave de API é necessária para ler os arquivos do GitHub.
  */
 function doGet() {
   try {
@@ -25,7 +25,7 @@ function doGet() {
     return HtmlService.createHtmlOutput(
       '<main style="font-family:Arial;padding:24px;max-width:600px;margin:auto">' +
       '<h2>Consumo em Dias</h2><p>Não foi possível carregar a interface.</p>' +
-      '<p>Confira se o repositório GitHub está público ou se a propriedade GITHUB_TOKEN foi cadastrada corretamente nas configurações do Apps Script.</p>' +
+      '<p>Confira se o repositório GitHub está público e se os arquivos existem na branch main.</p>' +
       '<small>' + escapeHtml_(message) + '</small></main>'
     ).setTitle("Configuração do Consumo em Dias");
   }
@@ -74,12 +74,15 @@ function testConnection() {
 }
 
 /** Dados necessários para montar a tela inicial. */
-function getInitialData() {
+function getInitialData(sessionToken) {
+  requireAppSession_(sessionToken);
   ensureDefaultCategories_();
+  const allCategories = readObjects_("Categorias");
   return {
-    categories: readObjects_("Categorias").filter(function(row) {
+    categories: allCategories.filter(function(row) {
       return String(row.ativo).toUpperCase() !== "FALSE";
     }),
+    allCategories: allCategories,
     monthlyBills: readObjects_("ContasMensais"),
     vehicles: readObjects_("Veiculos").filter(function(row) {
       return String(row.ativo).toUpperCase() !== "FALSE";
@@ -92,7 +95,8 @@ function getInitialData() {
 }
 
 /** Registra uma conta mensal de energia, água ou outra categoria mensal. */
-function saveMonthlyBill(payload) {
+function saveMonthlyBill(payload, sessionToken) {
+  requireAppSession_(sessionToken);
   payload = payload || {};
   const categoryId = requiredText_(payload.categoryId, "Categoria");
   const month = requiredText_(payload.month, "Mês de referência");
@@ -133,7 +137,8 @@ function saveMonthlyBill(payload) {
 }
 
 /** Cria uma aba/categoria personalizada. */
-function createCategory(payload) {
+function createCategory(payload, sessionToken) {
+  requireAppSession_(sessionToken);
   payload = payload || {};
   const name = requiredText_(payload.name, "Nome da categoria");
   const type = String(payload.recordType || "evento");
@@ -150,7 +155,8 @@ function createCategory(payload) {
 }
 
 /** Cadastra um veículo; cada veículo recebe seu próprio histórico. */
-function createVehicle(payload) {
+function createVehicle(payload, sessionToken) {
+  requireAppSession_(sessionToken);
   payload = payload || {};
   const name = requiredText_(payload.name, "Nome do veículo");
   const id = "veh_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
@@ -164,7 +170,8 @@ function createVehicle(payload) {
 }
 
 /** Registra um abastecimento e calcula preço por litro e rendimento, se houver hodômetro. */
-function saveRefueling(payload) {
+function saveRefueling(payload, sessionToken) {
+  requireAppSession_(sessionToken);
   payload = payload || {};
   const vehicleId = requiredText_(payload.vehicleId, "Veículo");
   const date = requiredText_(payload.date, "Data");
@@ -208,7 +215,8 @@ function saveRefueling(payload) {
 }
 
 /** Registra um item de uma categoria personalizada do tipo evento. */
-function saveCustomRecord(payload) {
+function saveCustomRecord(payload, sessionToken) {
+  requireAppSession_(sessionToken);
   payload = payload || {};
   const categoryId = requiredText_(payload.categoryId, "Categoria");
   const date = requiredText_(payload.date, "Data");
@@ -231,9 +239,117 @@ function saveCustomRecord(payload) {
   return { success: true, id: id };
 }
 
+
+/** Estado da proteção por senha. Não expõe senha, hash nem salt ao navegador. */
+function getSecurityStatus() {
+  const props = PropertiesService.getUserProperties();
+  return {
+    passwordConfigured: !!props.getProperty("APP_PASSWORD_HASH"),
+    biometricAvailable: false,
+    biometricMessage: "A biometria do aparelho não é suportada com segurança dentro do endereço atual do Apps Script."
+  };
+}
+
+/** Abre uma sessão sem senha somente enquanto o usuário ainda não configurou uma. */
+function openAppSession() {
+  const props = PropertiesService.getUserProperties();
+  if (props.getProperty("APP_PASSWORD_HASH")) {
+    throw new Error("Este aplicativo está protegido. Informe sua senha.");
+  }
+  return { success: true, sessionToken: createAppSession_() };
+}
+
+/** Cria a primeira senha do aplicativo. Mínimo de seis caracteres. */
+function setupAppPassword(password) {
+  const props = PropertiesService.getUserProperties();
+  if (props.getProperty("APP_PASSWORD_HASH")) {
+    throw new Error("Já existe uma senha. Use a opção Alterar senha.");
+  }
+  password = String(password || "");
+  if (password.length < 6) throw new Error("A senha deve ter pelo menos 6 caracteres.");
+
+  const salt = Utilities.getUuid() + Utilities.getUuid();
+  props.setProperty("APP_PASSWORD_SALT", salt);
+  props.setProperty("APP_PASSWORD_HASH", hashAppPassword_(password, salt));
+
+  return { success: true, sessionToken: createAppSession_() };
+}
+
+/** Autentica a senha e cria uma sessão temporária. */
+function loginAppPassword(password) {
+  if (!verifyAppPassword_(String(password || ""))) {
+    throw new Error("Senha incorreta. Tente novamente.");
+  }
+  return { success: true, sessionToken: createAppSession_() };
+}
+
+/** Altera a senha após confirmar a senha atual. */
+function changeAppPassword(currentPassword, newPassword, sessionToken) {
+  requireAppSession_(sessionToken);
+  if (!verifyAppPassword_(String(currentPassword || ""))) {
+    throw new Error("A senha atual está incorreta.");
+  }
+  newPassword = String(newPassword || "");
+  if (newPassword.length < 6) throw new Error("A nova senha deve ter pelo menos 6 caracteres.");
+
+  const props = PropertiesService.getUserProperties();
+  const salt = Utilities.getUuid() + Utilities.getUuid();
+  props.setProperty("APP_PASSWORD_SALT", salt);
+  props.setProperty("APP_PASSWORD_HASH", hashAppPassword_(newPassword, salt));
+
+  CacheService.getUserCache().remove("consumo_session_" + sessionToken);
+  return { success: true, sessionToken: createAppSession_() };
+}
+
+/** Desativa uma categoria sem apagar seus lançamentos antigos. */
+function setCategoryActive(categoryId, active, sessionToken) {
+  requireAppSession_(sessionToken);
+  categoryId = requiredText_(categoryId, "Categoria");
+  const sheet = getSheet_("Categorias");
+  const rows = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === categoryId) {
+      sheet.getRange(i + 1, 7).setValue(active === true || String(active).toUpperCase() === "TRUE");
+      return { success: true, categoryId: categoryId, active: active === true || String(active).toUpperCase() === "TRUE" };
+    }
+  }
+  throw new Error("Categoria não encontrada.");
+}
+
+function createAppSession_() {
+  const token = Utilities.getUuid() + Utilities.getUuid();
+  CacheService.getUserCache().put("consumo_session_" + token, "1", 21600);
+  return token;
+}
+
+function requireAppSession_(token) {
+  token = String(token || "");
+  if (!token || CacheService.getUserCache().get("consumo_session_" + token) !== "1") {
+    throw new Error("Sua sessão expirou. Desbloqueie o aplicativo novamente.");
+  }
+}
+
+function hashAppPassword_(password, salt) {
+  const digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    String(salt) + "|" + String(password)
+  );
+  return Utilities.base64Encode(digest);
+}
+
+function verifyAppPassword_(password) {
+  const props = PropertiesService.getUserProperties();
+  const salt = props.getProperty("APP_PASSWORD_SALT");
+  const expected = props.getProperty("APP_PASSWORD_HASH");
+  if (!salt || !expected) return false;
+  return hashAppPassword_(password, salt) === expected;
+}
+
 /** Salva preferências simples, como o tema claro/escuro. */
 /** Atualiza a foto de uma aba/categoria existente. Aceita somente URL HTTPS. */
-function updateCategoryPhoto(categoryId, photoUrl) {
+function updateCategoryPhoto(categoryId, photoUrl, sessionToken) {
+  requireAppSession_(sessionToken);
   categoryId = requiredText_(categoryId, "Categoria");
   photoUrl = String(photoUrl || "").trim();
 
@@ -254,7 +370,8 @@ function updateCategoryPhoto(categoryId, photoUrl) {
   throw new Error("Categoria não encontrada.");
 }
 
-function saveSetting(key, value) {
+function saveSetting(key, value, sessionToken) {
+  requireAppSession_(sessionToken);
   key = requiredText_(key, "Configuração");
   if (["tema"].indexOf(key) === -1) throw new Error("Configuração não permitida.");
   const sheet = getSheet_("Configuracoes");
@@ -277,7 +394,8 @@ function saveSetting(key, value) {
 }
 
 /** Compara a versão do aplicativo com a versão publicada no GitHub. */
-function checkForUpdates(currentVersion) {
+function checkForUpdates(currentVersion, sessionToken) {
+  requireAppSession_(sessionToken);
   const remoteVersion = getRemoteVersion_(true);
   const updateAvailable = String(remoteVersion) !== String(currentVersion || "");
   if (updateAvailable) {
