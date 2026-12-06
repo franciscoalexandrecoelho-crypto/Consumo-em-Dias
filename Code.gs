@@ -280,42 +280,43 @@ function getRemoteVersion_(forceRefresh) {
 function readGithubFile_(path, forceRefresh) {
   const cache = CacheService.getScriptCache();
   const cacheKey = "github_" + path;
+
   if (!forceRefresh) {
     const cached = cache.get(cacheKey);
     if (cached) return cached;
   }
 
-  const token = PropertiesService.getScriptProperties().getProperty("GITHUB_TOKEN");
-  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-  const url = "https://api.github.com/repos/" + APP_CONFIG.GITHUB_OWNER + "/" +
-    APP_CONFIG.GITHUB_REPO + "/contents/" + encodedPath + "?ref=" + encodeURIComponent(APP_CONFIG.GITHUB_BRANCH);
+  // O repositório é público: use o endereço RAW para evitar limites
+  // da API REST do GitHub (que podem responder HTTP 403).
+  const encodedPath = path.split("/")
+    .map(encodeURIComponent)
+    .join("/");
 
-  const headers = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28"
-  };
-  // O token é opcional para repositórios públicos. Se o repositório for privado,
-  // cadastre um token fino com permissão Contents: Read-only nas Propriedades do Script.
-  if (token) headers.Authorization = "Bearer " + token;
+  const url = "https://raw.githubusercontent.com/" +
+    APP_CONFIG.GITHUB_OWNER + "/" +
+    APP_CONFIG.GITHUB_REPO + "/" +
+    encodeURIComponent(APP_CONFIG.GITHUB_BRANCH) + "/" +
+    encodedPath;
 
   const response = UrlFetchApp.fetch(url, {
     method: "get",
-    headers: headers,
-    muteHttpExceptions: true
+    muteHttpExceptions: true,
+    headers: {
+      "Cache-Control": "no-cache"
+    }
   });
 
   const status = response.getResponseCode();
+
   if (status !== 200) {
-    throw new Error("GitHub respondeu HTTP " + status + ". Confira o token, a permissão Contents: Read e o caminho " + path + ".");
+    throw new Error(
+      "GitHub RAW respondeu HTTP " + status +
+      " ao buscar " + path +
+      ". Confira se o arquivo existe no repositório público."
+    );
   }
 
-  const file = JSON.parse(response.getContentText());
-  if (file.encoding !== "base64" || !file.content) {
-    throw new Error("O arquivo " + path + " não foi retornado em Base64 pelo GitHub.");
-  }
-
-  const bytes = Utilities.base64Decode(file.content.replace(/\s/g, ""));
-  const content = Utilities.newBlob(bytes).getDataAsString("UTF-8");
+  const content = response.getContentText("UTF-8");
   cache.put(cacheKey, content, 60);
   return content;
 }
