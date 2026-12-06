@@ -48,6 +48,12 @@ textarea{min-height:70px;resize:vertical}.form-actions{display:flex;gap:9px;marg
 .empty{padding:24px 16px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:16px;font-size:12px;line-height:1.5}
 .loading{padding:50px 20px;text-align:center;color:var(--muted)}.spinner{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--green);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 12px}
 @keyframes spin{to{transform:rotate(360deg)}}.footnote{font-size:10px;color:var(--muted);line-height:1.5;margin-top:12px}
+.auth-screen{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
+.auth-card{width:min(420px,100%);background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:var(--shadow)}
+.auth-mark{width:54px;height:54px;border-radius:17px;display:grid;place-items:center;background:linear-gradient(145deg,#25c879,#148a60);font-size:27px;margin-bottom:17px}
+.auth-card h1{font-size:23px;margin:0 0 8px}.auth-card p{font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 20px}
+.auth-card .btn{width:100%}.auth-error{font-size:12px;color:#ff8c8c;min-height:18px;margin:8px 0}
+.pill{display:inline-block;border:1px solid var(--line);background:var(--surface2);border-radius:99px;padding:5px 9px;font-size:10px;color:var(--muted);white-space:nowrap}
 @media(min-width:520px){.modal-backdrop{align-items:center}}
 </style></head>
 <body>
@@ -55,12 +61,34 @@ textarea{min-height:70px;resize:vertical}.form-actions{display:flex;gap:9px;marg
 <header class="topbar"><div class="brand"><div class="brand-mark">📊</div><div><div class="brand-name">Consumo em Dias</div><div class="brand-sub">Controle simples do seu consumo</div></div></div><button class="icon-btn" onclick="navigate('settings')">⚙️</button></header>
 <main id="main"><div class="loading"><div class="spinner"></div>Carregando seus dados...</div></main>
 <nav class="bottom-nav"><button class="nav-btn active" id="nav-home" onclick="navigate('home')"><span>⌂</span><span>Início</span></button><button class="nav-btn" id="nav-history" onclick="navigate('history')"><span>▤</span><span>Histórico</span></button><button class="nav-btn" id="nav-settings" onclick="navigate('settings')"><span>⚙</span><span>Configurações</span></button></nav>
-</div><div id="modal-root"></div><div id="toast" class="toast"></div>
+</div><div id="auth-root"></div><div id="modal-root"></div><div id="toast" class="toast"></div>
 <script>
 const APP_VERSION="__APP_VERSION__";
-let appData={categories:[],monthlyBills:[],vehicles:[],refuelings:[],customRecords:[],settings:{}};
-let currentView="home",currentVehicleId="",toastTimer=null;
-function startApp(){google.script.run.withSuccessHandler(function(d){appData=d||appData;document.documentElement.dataset.theme=(appData.settings&&appData.settings.tema)||"dark";render();}).withFailureHandler(showError).getInitialData();}
+let appData={categories:[],allCategories:[],monthlyBills:[],vehicles:[],refuelings:[],customRecords:[],settings:{}};
+let currentView="home",currentVehicleId="",toastTimer=null,sessionToken="",securityStatus={passwordConfigured:false};
+function startApp(){
+ google.script.run.withSuccessHandler(function(status){
+  securityStatus=status||{passwordConfigured:false};
+  if(securityStatus.passwordConfigured){renderLogin();return;}
+  google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||"";loadAppData();}).withFailureHandler(showError).openAppSession();
+ }).withFailureHandler(showError).getSecurityStatus();
+}
+function loadAppData(){
+ google.script.run.withSuccessHandler(function(d){
+  appData=d||appData;
+  document.documentElement.dataset.theme=(appData.settings&&appData.settings.tema)||"dark";
+  document.getElementById("auth-root").innerHTML="";
+  render();
+ }).withFailureHandler(function(e){renderLogin();showError(e);}).getInitialData(sessionToken);
+}
+function renderLogin(){
+ document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">CONSUMO EM DIAS</div><h1>Aplicativo bloqueado</h1><p>Digite sua senha para acessar seus consumos e registros.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Senha do aplicativo</label><input name="password" type="password" autocomplete="current-password" minlength="6" required autofocus></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Desbloquear</button></form></section></div>';
+ const input=document.querySelector('#auth-root input[name="password"]');if(input)input.focus();
+}
+function submitLogin(ev){
+ ev.preventDefault();const f=ev.target;const error=document.getElementById("auth-error");const button=f.querySelector("button");button.disabled=true;error.textContent="Verificando...";
+ google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||"";loadAppData();}).withFailureHandler(function(e){button.disabled=false;error.textContent=e&&e.message?e.message:String(e);f.password.value="";f.password.focus();}).loginAppPassword(f.password.value);
+}
 function render(){setNav();if(currentView==="home")drawHome();else if(currentView==="history")drawHistory();else if(currentView==="settings")drawSettings();else if(currentView==="vehicle")drawVehicleDetail(currentVehicleId);}
 function setNav(){["home","history","settings"].forEach(function(n){const e=document.getElementById("nav-"+n);if(e)e.classList.toggle("active",currentView===n||(currentView==="vehicle"&&n==="home"));});}
 function navigate(v){currentView=v;currentVehicleId="";render();}
@@ -107,20 +135,44 @@ function drawHistory(){
 }
 function drawSettings(){
  const theme=(appData.settings&&appData.settings.tema)||"dark";
+ const cats=appData.allCategories||appData.categories||[];
  let h='<div class="eyebrow">PERSONALIZAÇÃO</div><h1 class="page-title">Configurações</h1><div class="subline">Ajuste a aparência, gerencie suas abas e atualize o aplicativo.</div><div style="height:14px"></div>';
- h+='<section class="card"><div class="setting-row"><div><div class="setting-title">Tema do aplicativo</div><div class="setting-desc">Escolha aparência clara ou escura.</div></div><select style="max-width:125px" onchange="changeTheme(this.value)"><option value="dark" '+(theme==="dark"?"selected":"")+'>Escuro</option><option value="light" '+(theme==="light"?"selected":"")+'>Claro</option></select></div>';
+ h+='<section class="card"><div class="setting-row"><div><div class="setting-title">Tema do aplicativo</div><div class="setting-desc">Escolha aparência clara ou escura.</div></div><select style="max-width:125px" onchange="changeTheme(this.value)"><option value="dark" '+(theme==="dark"?"selected":"")+' >Escuro</option><option value="light" '+(theme==="light"?"selected":"")+' >Claro</option></select></div>';
  h+='<div class="setting-row"><div><div class="setting-title">Adicionar nova aba</div><div class="setting-desc">Crie categorias como gás, internet ou outras despesas.</div></div><button class="btn secondary" onclick="openCategoryModal()">Adicionar</button></div>';
  h+='<div class="setting-row"><div><div class="setting-title">Cadastrar veículo</div><div class="setting-desc">Controle abastecimentos e consumo da sua moto ou carro.</div></div><button class="btn secondary" onclick="openVehicleModal()">Adicionar</button></div>';
  h+='<div class="setting-row"><div><div class="setting-title">Verificar atualizações</div><div class="setting-desc">Busca uma nova versão publicada no GitHub.</div></div><button class="btn" onclick="checkUpdates()">Verificar</button></div>';
  h+='<div class="setting-row"><div><div class="setting-title">Versão instalada</div><div class="setting-desc">Interface carregada do repositório conectado.</div></div><span class="pill">v'+escapeHtml(APP_VERSION)+'</span></div></section>';
- h+='<div class="section-head"><h2>Fotos das abas</h2></div><section class="card">';
- if(appData.categories.length){
-  appData.categories.forEach(c=>{
-   h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(c.foto_url?'Foto cadastrada':'Nenhuma foto cadastrada')+'</div></div><button class="btn secondary" onclick="openPhotoModal(&quot;'+attr(c.categoria_id)+'&quot;)">'+(c.foto_url?'Alterar foto':'Adicionar foto')+'</button></div>';
-  });
- } else h+='<div class="setting-desc">Nenhuma aba cadastrada.</div>';
- h+='</section><div class="section-head"><h2>Segurança da conta</h2></div><section class="card"><div class="setting-row"><div><div class="setting-title">Senha e impressão digital</div><div class="setting-desc">A configuração segura de senha e biometria será ativada em uma próxima etapa. Ainda não use este protótipo como bloqueio de segurança.</div></div><span class="pill">Em desenvolvimento</span></div></section><p class="footnote">O Apps Script faz a comunicação e o Google Planilhas armazena seus registros. As fotos das abas devem ser informadas por um endereço HTTPS.</p>';
+ h+='<div class="section-head"><h2>Gerenciar abas</h2></div><section class="card">';
+ if(cats.length){cats.forEach(c=>{const active=String(c.ativo).toUpperCase()!=="FALSE";h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(active?'Aba ativa':'Aba desativada')+' · '+escapeHtml(c.unidade||'')+'</div></div><button class="btn secondary" onclick="toggleCategory(&quot;'+attr(c.categoria_id)+'&quot;,'+(!active)+')">'+(active?'Desativar':'Reativar')+'</button></div>';});}
+ else h+='<div class="setting-desc">Nenhuma aba cadastrada.</div>';
+ h+='</section><div class="section-head"><h2>Fotos das abas</h2></div><section class="card">';
+ if(cats.length){cats.forEach(c=>{h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(c.foto_url?'Foto cadastrada':'Nenhuma foto cadastrada')+'</div></div><button class="btn secondary" onclick="openPhotoModal(&quot;'+attr(c.categoria_id)+'&quot;)">'+(c.foto_url?'Alterar foto':'Adicionar foto')+'</button></div>';});}
+ else h+='<div class="setting-desc">Nenhuma aba cadastrada.</div>';
+ h+='</section><div class="section-head"><h2>Segurança</h2></div><section class="card">';
+ h+='<div class="setting-row"><div><div class="setting-title">Senha do aplicativo</div><div class="setting-desc">'+(securityStatus.passwordConfigured?'Altere sua senha de acesso.':'Crie uma senha para bloquear o acesso ao aplicativo.')+'</div></div><button class="btn secondary" onclick="openPasswordModal()">'+(securityStatus.passwordConfigured?'Alterar senha':'Criar senha')+'</button></div>';
+ if(securityStatus.passwordConfigured)h+='<div class="setting-row"><div><div class="setting-title">Bloquear aplicativo</div><div class="setting-desc">Encerra esta sessão e solicita sua senha novamente.</div></div><button class="btn secondary" onclick="lockApp()">Bloquear</button></div>';
+ h+='<div class="setting-row"><div><div class="setting-title">Impressão digital</div><div class="setting-desc">O endereço atual do Apps Script não permite garantir a autenticação biométrica do aparelho. Não vou ativar uma opção que possa aparentar segurança sem funcionar.</div></div><span class="pill">Indisponível</span></div></section>';
+ h+='<p class="footnote">O Apps Script faz a comunicação e o Google Planilhas armazena seus registros. As fotos das abas devem ser informadas por um endereço HTTPS.</p>';
  document.getElementById("main").innerHTML=h;
+}
+function openPasswordModal(){
+ if(securityStatus.passwordConfigured){
+  showModal("Alterar senha do aplicativo",'<form onsubmit="submitChangePassword(event)"><div class="field"><label>Senha atual</label><input name="currentPassword" type="password" autocomplete="current-password" minlength="6" required></div><div class="field"><label>Nova senha</label><input name="newPassword" type="password" autocomplete="new-password" minlength="6" required></div><div class="field"><label>Confirmar nova senha</label><input name="confirmPassword" type="password" autocomplete="new-password" minlength="6" required></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar senha</button></div></form>');
+ }else{
+  showModal("Criar senha do aplicativo",'<form onsubmit="submitSetPassword(event)"><div class="field"><label>Nova senha (mínimo 6 caracteres)</label><input name="newPassword" type="password" autocomplete="new-password" minlength="6" required></div><div class="field"><label>Confirmar senha</label><input name="confirmPassword" type="password" autocomplete="new-password" minlength="6" required></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Criar senha</button></div></form>');
+ }
+}
+function submitSetPassword(ev){
+ ev.preventDefault();const f=ev.target;if(f.newPassword.value!==f.confirmPassword.value){showToast("As senhas não são iguais.");return;}busy(f,true);
+ google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||sessionToken;securityStatus.passwordConfigured=true;closeModal();showToast("Senha criada. O aplicativo ficará protegido.");render();}).withFailureHandler(function(e){busy(f,false);showError(e);}).setupAppPassword(f.newPassword.value);
+}
+function submitChangePassword(ev){
+ ev.preventDefault();const f=ev.target;if(f.newPassword.value!==f.confirmPassword.value){showToast("As senhas novas não são iguais.");return;}busy(f,true);
+ google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||sessionToken;closeModal();showToast("Senha alterada com sucesso.");}).withFailureHandler(function(e){busy(f,false);showError(e);}).changeAppPassword(f.currentPassword.value,f.newPassword.value,sessionToken);
+}
+function lockApp(){sessionToken="";renderLogin();showToast("Aplicativo bloqueado.");}
+function toggleCategory(id,active){
+ google.script.run.withSuccessHandler(function(){showToast(active?"Aba reativada.":"Aba desativada.");reloadData();}).withFailureHandler(showError).setCategoryActive(id,active,sessionToken);
 }
 function openPhotoModal(id){
  const c=findCategory(id);if(!c)return;
@@ -130,22 +182,22 @@ function submitCategoryPhoto(ev,id){
  ev.preventDefault();const f=ev.target;const url=f.photoUrl.value.trim();
  if(url&&url.toLowerCase().indexOf("https://")!==0){showToast("Informe um endereço HTTPS válido.");return;}
  busy(f,true);
- google.script.run.withSuccessHandler(()=>{closeModal();showToast(url?"Foto da aba atualizada.":"Foto removida.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).updateCategoryPhoto(id,url);
+ google.script.run.withSuccessHandler(()=>{closeModal();showToast(url?"Foto da aba atualizada.":"Foto removida.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).updateCategoryPhoto(id,url,sessionToken);
 }
 function openBillForm(id){const c=findCategory(id);if(!c)return;const m=currentMonth(),today=todayISO();showModal("Nova conta · "+c.nome,'<form onsubmit="submitBill(event,\''+attr(id)+'\')"><div class="field"><label>Mês de referência</label><input name="month" type="month" value="'+m+'" required></div><div class="form-grid"><div class="field"><label>Início da leitura</label><input name="startDate" type="date" value="'+m+'-01" required></div><div class="field"><label>Fim da leitura</label><input name="endDate" type="date" value="'+today+'" required></div></div><div class="form-grid"><div class="field"><label>Consumo ('+escapeHtml(c.unidade)+')</label><input name="consumption" type="number" min="0.001" step="any" required></div><div class="field"><label>Valor da fatura (R$)</label><input name="amount" type="number" min="0" step="0.01" required></div></div><div class="field"><label>Observações</label><textarea name="notes"></textarea></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar conta</button></div></form>');}
-function submitBill(ev,id){ev.preventDefault();const f=ev.target,p={categoryId:id,month:f.month.value,startDate:f.startDate.value,endDate:f.endDate.value,consumption:f.consumption.value,amount:f.amount.value,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(r=>{closeModal();showToast("Conta salva. Média diária: "+num(r.dailyConsumption));reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveMonthlyBill(p);}
+function submitBill(ev,id){ev.preventDefault();const f=ev.target,p={categoryId:id,month:f.month.value,startDate:f.startDate.value,endDate:f.endDate.value,consumption:f.consumption.value,amount:f.amount.value,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(r=>{closeModal();showToast("Conta salva. Média diária: "+num(r.dailyConsumption));reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveMonthlyBill(p,sessionToken);}
 function openVehicleModal(){showModal("Adicionar veículo",'<form onsubmit="submitVehicle(event)"><div class="field"><label>Nome para identificar</label><input name="name" placeholder="Ex.: Minha Bros" required></div><div class="field"><label>Tipo</label><select name="type"><option value="moto">Motocicleta</option><option value="carro">Carro</option><option value="outro">Outro</option></select></div><div class="form-grid"><div class="field"><label>Marca</label><input name="brand" placeholder="Honda"></div><div class="field"><label>Modelo</label><input name="model" placeholder="Bros 160"></div><div class="field"><label>Ano</label><input name="year" placeholder="2026"></div><div class="field"><label>Placa</label><input name="plate" placeholder="ABC1D23"></div></div><div class="field"><label>Link da foto (opcional)</label><input name="photoUrl" type="url" placeholder="https://..."></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Cadastrar veículo</button></div></form>');}
-function submitVehicle(ev){ev.preventDefault();const f=ev.target,p={name:f.name.value,type:f.type.value,brand:f.brand.value,model:f.model.value,year:f.year.value,plate:f.plate.value,photoUrl:f.photoUrl.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Veículo cadastrado.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).createVehicle(p);}
+function submitVehicle(ev){ev.preventDefault();const f=ev.target,p={name:f.name.value,type:f.type.value,brand:f.brand.value,model:f.model.value,year:f.year.value,plate:f.plate.value,photoUrl:f.photoUrl.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Veículo cadastrado.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).createVehicle(p,sessionToken);}
 function openVehicle(id){currentVehicleId=id;currentView="vehicle";render();}
 function openRefuelForm(id){showModal("Novo abastecimento",'<form onsubmit="submitRefuel(event,\''+attr(id)+'\')"><div class="field"><label>Data do abastecimento</label><input name="date" type="date" value="'+todayISO()+'" required></div><div class="form-grid"><div class="field"><label>Litros abastecidos</label><input name="liters" type="number" min="0.001" step="any" required></div><div class="field"><label>Valor pago (R$)</label><input name="amount" type="number" min="0.01" step="0.01" required></div></div><div class="field"><label>Quilometragem atual (opcional)</label><input name="odometer" type="number" min="0" step="1"></div><div class="field"><label>Observações</label><textarea name="notes"></textarea></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar abastecimento</button></div><p class="footnote">O preço por litro é calculado automaticamente. Informe o hodômetro em abastecimentos consecutivos para calcular km/L.</p></form>');}
-function submitRefuel(ev,id){ev.preventDefault();const f=ev.target,p={vehicleId:id,date:f.date.value,liters:f.liters.value,amount:f.amount.value,odometer:f.odometer.value,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(r=>{closeModal();showToast("Abastecimento salvo · "+money(r.pricePerLiter)+"/L");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveRefueling(p);}
+function submitRefuel(ev,id){ev.preventDefault();const f=ev.target,p={vehicleId:id,date:f.date.value,liters:f.liters.value,amount:f.amount.value,odometer:f.odometer.value,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(r=>{closeModal();showToast("Abastecimento salvo · "+money(r.pricePerLiter)+"/L");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveRefueling(p,sessionToken);}
 function openCategoryModal(){showModal("Adicionar nova aba",'<form onsubmit="submitCategory(event)"><div class="field"><label>Nome da aba</label><input name="name" placeholder="Ex.: Gás, Internet" required></div><div class="field"><label>Frequência de registro</label><select name="recordType"><option value="mensal">Uma vez por mês</option><option value="evento">A cada compra ou ocorrência</option></select></div><div class="form-grid"><div class="field"><label>Unidade</label><input name="unit" placeholder="kWh, m³, kg"></div><div class="field"><label>Ícone/emoji</label><input name="icon" placeholder="📊" maxlength="5"></div></div><div class="field"><label>Link da foto (opcional)</label><input name="photoUrl" type="url" placeholder="https://..."></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Criar aba</button></div></form>');}
-function submitCategory(ev){ev.preventDefault();const f=ev.target,p={name:f.name.value,recordType:f.recordType.value,unit:f.unit.value||"unidade",icon:f.icon.value||"📊",photoUrl:f.photoUrl.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Nova aba criada.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).createCategory(p);}
+function submitCategory(ev){ev.preventDefault();const f=ev.target,p={name:f.name.value,recordType:f.recordType.value,unit:f.unit.value||"unidade",icon:f.icon.value||"📊",photoUrl:f.photoUrl.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Nova aba criada.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).createCategory(p,sessionToken);}
 function openCustomForm(id){const c=findCategory(id);if(!c)return;showModal("Novo registro · "+c.nome,'<form onsubmit="submitCustom(event,\''+attr(id)+'\')"><div class="field"><label>Data</label><input name="date" type="date" value="'+todayISO()+'" required></div><div class="form-grid"><div class="field"><label>Quantidade ('+escapeHtml(c.unidade||"unidade")+')</label><input name="quantity" type="number" min="0.001" step="any" required></div><div class="field"><label>Valor (R$)</label><input name="amount" type="number" min="0" step="0.01" required></div></div><div class="field"><label>Observações</label><textarea name="notes"></textarea></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar registro</button></div></form>');}
-function submitCustom(ev,id){ev.preventDefault();const f=ev.target,c=findCategory(id),p={categoryId:id,date:f.date.value,quantity:f.quantity.value,amount:f.amount.value,unit:c.unidade,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Registro salvo.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveCustomRecord(p);}
-function changeTheme(theme){document.documentElement.dataset.theme=theme;google.script.run.withSuccessHandler(()=>{appData.settings.tema=theme;showToast("Tema atualizado.");}).withFailureHandler(showError).saveSetting("tema",theme);}
-function checkUpdates(){showToast("Verificando atualizações...");google.script.run.withSuccessHandler(r=>{if(r.updateAvailable){if(confirm("Há uma nova versão ("+r.latestVersion+"). Atualizar agora?"))window.location.reload();}else showToast("Você já está usando a versão mais recente.");}).withFailureHandler(showError).checkForUpdates(APP_VERSION);}
-function reloadData(){google.script.run.withSuccessHandler(d=>{appData=d||appData;render();}).withFailureHandler(showError).getInitialData();}
+function submitCustom(ev,id){ev.preventDefault();const f=ev.target,c=findCategory(id),p={categoryId:id,date:f.date.value,quantity:f.quantity.value,amount:f.amount.value,unit:c.unidade,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Registro salvo.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveCustomRecord(p,sessionToken);}
+function changeTheme(theme){document.documentElement.dataset.theme=theme;google.script.run.withSuccessHandler(()=>{appData.settings.tema=theme;showToast("Tema atualizado.");}).withFailureHandler(showError).saveSetting("tema",theme,sessionToken);}
+function checkUpdates(){showToast("Verificando atualizações...");google.script.run.withSuccessHandler(r=>{if(r.updateAvailable){if(confirm("Há uma nova versão ("+r.latestVersion+"). Atualizar agora?"))window.location.reload();}else showToast("Você já está usando a versão mais recente.");}).withFailureHandler(showError).checkForUpdates(APP_VERSION,sessionToken);}
+function reloadData(){google.script.run.withSuccessHandler(d=>{appData=d||appData;render();}).withFailureHandler(showError).getInitialData(sessionToken);}
 function showModal(title,body){document.getElementById("modal-root").innerHTML='<div class="modal-backdrop" onclick="if(event.target===this)closeModal()"><section class="modal"><div class="modal-head"><h3>'+escapeHtml(title)+'</h3><button class="close-btn" onclick="closeModal()">×</button></div>'+body+'</section></div>';}
 function closeModal(){document.getElementById("modal-root").innerHTML="";}
 function busy(form,on){form.querySelectorAll("button").forEach(b=>b.disabled=on);}
