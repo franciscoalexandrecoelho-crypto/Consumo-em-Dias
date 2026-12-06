@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "releaseDate": "2026-12-06",
-  "notes": "Atualização Android assinada permanentemente para permitir instalação por cima das versões futuras; mantidas as abas fixas Enel, Cagece e Veículos e correções da biometria."
+  "notes": "Cadastro obrigatório de login e senha no primeiro acesso; autenticação por login e senha nas próximas entradas; biometria opcional mantida."
 }
