@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "releaseDate": "2026-12-06",
-  "notes": "Editar e excluir abas personalizadas individualmente, mantendo o histórico; orientação de atualização do servidor para edição e exclusão de lançamentos."
+  "notes": "Central de veículos na tela inicial com cadastro de várias motos, carros e outros veículos, cartões individuais e navegação de retorno."
 }
