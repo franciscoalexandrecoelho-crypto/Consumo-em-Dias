@@ -69,17 +69,16 @@ Alterações no backend `Code.gs` exigem atualizar o código do projeto Apps Scr
 
 ## Atualizações Android por cima da versão instalada
 
-O aplicativo mantém sempre o mesmo identificador Android (`com.consumoemdias.app`) e usa uma chave de assinatura permanente. Cada compilação no GitHub Actions recebe um `versionCode` crescente, para que o Android aceite a atualização sem desinstalar a versão anterior.
+O aplicativo mantém o mesmo identificador Android (`com.consumoemdias.app`) e usa uma chave de assinatura permanente. Cada compilação recebe um `versionCode` crescente. Depois da migração inicial, o Android aceita as próximas versões por cima da instalação existente, sem desinstalar.
 
-**Configuração única da assinatura:**
+**Configuração única no GitHub:**
 
-1. No GitHub, abra **Settings > Secrets and variables > Actions**.
-2. Crie o segredo `ANDROID_KEYSTORE_PASSWORD` com uma senha forte e exclusiva. Não compartilhe essa senha no chat nem a coloque no código.
-3. Em **Actions**, execute o workflow **Prepare permanent signing key** uma única vez.
-4. Baixe o artefato `meuconsumo-signing-key-base64`, abra `ANDROID_KEYSTORE_BASE64.txt` e copie todo o conteúdo.
-5. Volte a **Settings > Secrets and variables > Actions** e crie o segredo `ANDROID_KEYSTORE_BASE64` com o conteúdo copiado.
-6. Execute **Build Android APK**. As próximas compilações serão assinadas com a mesma chave.
+1. Abra o repositório e entre em **Settings > Secrets and variables > Actions**.
+2. Crie o segredo `ANDROID_KEYSTORE_BASE64` copiando o valor correspondente do arquivo seguro fornecido nesta conversa.
+3. Crie o segredo `ANDROID_KEYSTORE_PASSWORD`, também copiando o valor correspondente desse arquivo.
+4. Não publique nem coloque esses valores no código ou em arquivos do repositório.
+5. Depois de cadastrar os dois segredos, o workflow **Build Android APK** compilará APKs assinados com a mesma chave.
 
-**Migração única:** os APKs de teste anteriores foram assinados com chaves temporárias criadas nos ambientes descartáveis do GitHub Actions. O Android não permite trocar a assinatura durante uma atualização. Por isso, será necessário desinstalar uma última vez a versão de teste atual e instalar o primeiro APK assinado permanentemente. Os registros guardados no Google Planilhas permanecem preservados. Depois dessa migração, não será necessário desinstalar para atualizar.
+**Migração única:** as versões de teste 1.4.0 e 1.4.1 foram assinadas com chaves temporárias geradas nos ambientes descartáveis do GitHub Actions. O Android não permite substituir a assinatura durante uma atualização. Portanto, se uma dessas versões estiver instalada, será necessário desinstalar uma última vez e instalar a primeira versão assinada permanentemente. Os registros que já estão no Google Planilhas continuarão preservados; a biometria deste aparelho precisará ser cadastrada novamente. Depois dessa migração, não será necessário desinstalar para atualizar.
 
-**Nunca execute novamente o workflow de geração da chave depois de configurar a assinatura.** Guarde os dois segredos; perder a chave permanente impede futuras atualizações por cima da instalação.
+A chave permanente não pode ser perdida nem substituída. Nunca gere outra chave para esse mesmo aplicativo.
