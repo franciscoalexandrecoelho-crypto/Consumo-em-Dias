@@ -1,6 +1,6 @@
 {
-  "appName": "Consumo em Dias",
-  "version": "1.2.0",
+  "appName": "MeuConsumo",
+  "version": "1.3.0",
   "releaseDate": "2026-12-06",
-  "notes": "Painel de consumo mensal, categorias personalizadas com ativar/desativar, fotos por aba, veículos e abastecimentos, histórico, tema claro/escuro, senha de acesso e verificação de atualizações pelo GitHub."
+  "notes": "Novo painel MeuConsumo com identidade visual preta e vermelha, cartões de energia, água e combustível, resumo mensal, navegação inferior com Nova Aba e configurações reorganizadas."
 }
