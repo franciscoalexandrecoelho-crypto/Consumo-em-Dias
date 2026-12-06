@@ -286,21 +286,21 @@ function readGithubFile_(path, forceRefresh) {
   }
 
   const token = PropertiesService.getScriptProperties().getProperty("GITHUB_TOKEN");
-  if (!token) {
-    throw new Error("A propriedade GITHUB_TOKEN ainda não foi cadastrada no Apps Script.");
-  }
-
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   const url = "https://api.github.com/repos/" + APP_CONFIG.GITHUB_OWNER + "/" +
     APP_CONFIG.GITHUB_REPO + "/contents/" + encodedPath + "?ref=" + encodeURIComponent(APP_CONFIG.GITHUB_BRANCH);
 
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+  // O token é opcional para repositórios públicos. Se o repositório for privado,
+  // cadastre um token fino com permissão Contents: Read-only nas Propriedades do Script.
+  if (token) headers.Authorization = "Bearer " + token;
+
   const response = UrlFetchApp.fetch(url, {
     method: "get",
-    headers: {
-      Authorization: "Bearer " + token,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28"
-    },
+    headers: headers,
     muteHttpExceptions: true
   });
 
