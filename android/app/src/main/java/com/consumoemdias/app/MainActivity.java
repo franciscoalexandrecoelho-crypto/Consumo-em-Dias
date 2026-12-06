@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Window window = getWindow();
-        window.setStatusBarColor(Color.rgb(16, 24, 32));
+        window.setStatusBarColor(Color.rgb(5, 5, 5));
         window.setNavigationBarColor(Color.rgb(16, 24, 32));
 
         FrameLayout root = new FrameLayout(this);
