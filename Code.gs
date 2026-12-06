@@ -23,7 +23,7 @@ function doGet() {
   } catch (error) {
     const message = String(error && error.message ? error.message : error);
     return HtmlService.createHtmlOutput(
-      '<main style="font-family:Arial;padding:24px;max-width:600px;margin:auto">' +
+      '<main style="font-family:Arial;padding:24px;max-width:600px;margin:auto;background:#111;color:#fff;min-height:100vh">' +
       '<h2>MeuConsumo</h2><p>Não foi possível carregar a interface.</p>' +
       '<p>Confira se o repositório GitHub está público e se os arquivos existem na branch main.</p>' +
       '<small>' + escapeHtml_(message) + '</small></main>'
@@ -560,7 +560,8 @@ function readGithubFile_(path, forceRefresh) {
   }
 
   const content = response.getContentText("UTF-8");
-  cache.put(cacheKey, content, 60);
+  // CacheService limita cada valor a 100 KB; falhas de cache não impedem a abertura.
+  try { if (Utilities.newBlob(content).getBytes().length < 99000) cache.put(cacheKey, content, 60); } catch (cacheError) { console.warn("Cache indisponível"); }
   return content;
 }
 
