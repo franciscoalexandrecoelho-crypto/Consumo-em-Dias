@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "releaseDate": "2026-12-06",
-  "notes": "Autenticação por impressão digital no Android, com chave protegida pelo Android Keystore, cadastro/desativação em Segurança e senha alternativa."
+  "notes": "Enel, Cagece e Veículos fixos; cadastro biométrico com comunicação por origem e retorno à tela correta; correção de senha e logotipo."
 }

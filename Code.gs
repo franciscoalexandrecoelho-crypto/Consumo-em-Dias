@@ -263,6 +263,7 @@ function registerBiometricDevice(deviceSecret, sessionToken) {
 /** Autentica um aparelho que já foi autorizado pelo usuário. */
 function loginAppWithBiometric(deviceSecret) {
   const props = PropertiesService.getUserProperties();
+  if (!props.getProperty("APP_PASSWORD_HASH")) throw new Error("Configure uma senha antes de usar a digital.");
   const storedHash = props.getProperty("APP_BIOMETRIC_HASH");
   const suppliedHash = hashBiometricSecret_(deviceSecret);
   if (!storedHash || storedHash !== suppliedHash) {
@@ -339,6 +340,7 @@ function changeAppPassword(currentPassword, newPassword, sessionToken) {
   props.setProperty("APP_PASSWORD_SALT", salt);
   props.setProperty("APP_PASSWORD_HASH", hashAppPassword_(newPassword, salt));
 
+  props.deleteProperty("APP_BIOMETRIC_HASH");
   CacheService.getUserCache().remove("consumo_session_" + sessionToken);
   return { success: true, sessionToken: createAppSession_() };
 }
@@ -347,6 +349,7 @@ function changeAppPassword(currentPassword, newPassword, sessionToken) {
 function setCategoryActive(categoryId, active, sessionToken) {
   requireAppSession_(sessionToken);
   categoryId = requiredText_(categoryId, "Categoria");
+  if (["enel","cagece"].indexOf(categoryId.toLowerCase())>=0 && !(active===true || String(active).toUpperCase()==="TRUE")) throw new Error("Enel e Cagece são abas fixas.");
   const sheet = getSheet_("Categorias");
   const rows = sheet.getDataRange().getValues();
 
@@ -504,12 +507,24 @@ function readGithubFile_(path, forceRefresh) {
 }
 
 function ensureDefaultCategories_() {
-  const rows = readObjects_("Categorias");
-  if (rows.length) return;
-  appendRow_("Categorias", ["enel", "Enel", "mensal", "kWh", "⚡", "", true]);
-  appendRow_("Categorias", ["cagece", "Cagece", "mensal", "m³", "💧", "", true]);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getSheet_("Categorias");
+    const rows = sheet.getDataRange().getValues();
+    const defaults = [["enel","Enel","mensal","kWh","⚡","",true],["cagece","Cagece","mensal","m³","💧","",true]];
+    defaults.forEach(function(item) {
+      const index = rows.findIndex(function(row,i){return i>0 && String(row[0]).trim().toLowerCase()===item[0];});
+      if(index<0){sheet.appendRow(item);return;}
+      const row=rows[index];
+      if(String(row[0])!==item[0])sheet.getRange(index+1,1).setValue(item[0]);
+      if(!String(row[1]).trim())sheet.getRange(index+1,2).setValue(item[1]);
+      if(String(row[2])!=="mensal"||String(row[3])!==item[3])sheet.getRange(index+1,3,1,2).setValues([[item[2],item[3]]]);
+      if(row[6]!==true)sheet.getRange(index+1,7).setValue(true);
+    });
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
 }
-
 function getSettings_() {
   const result = {};
   readObjects_("Configuracoes").forEach(function(row) {

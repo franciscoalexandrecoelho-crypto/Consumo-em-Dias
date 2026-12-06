@@ -11,7 +11,12 @@ import android.util.Base64;
 import android.view.View;
 import android.view.Window;
 import android.webkit.CookieManager;
-import android.webkit.JavascriptInterface;
+import android.provider.Settings;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import androidx.webkit.JavaScriptReplyProxy;
+import java.util.HashSet;
+import java.util.Set;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -52,6 +57,7 @@ public class MainActivity extends FragmentActivity {
     private SharedPreferences biometricPrefs;
     private boolean biometricPromptRunning = false;
     private BiometricPrompt activeBiometricPrompt;
+    private JavaScriptReplyProxy biometricReply;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -87,7 +93,26 @@ public class MainActivity extends FragmentActivity {
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
 
-        webView.addJavascriptInterface(new BiometricBridge(), "MeuConsumoNative");
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            Set<String> allowed = new HashSet<>();
+            allowed.add("https://script.google.com");
+            allowed.add("https://*.googleusercontent.com");
+            WebViewCompat.addWebMessageListener(webView, "MeuConsumoChannel", allowed,
+                (view, message, origin, isMainFrame, reply) -> {
+                    String host = origin.getHost() == null ? "" : origin.getHost().toLowerCase(java.util.Locale.ROOT);
+                    String top = view.getUrl();
+                    if (!"https".equals(origin.getScheme()) || !trustedScriptHost(host) || !trustedAppPage(top)) return;
+                    String command = message.getData();
+                    if ("status".equals(command)) { sendBiometricStatus(reply); return; }
+                    if (biometricPromptRunning) return;
+                    if ("clear".equals(command)) { clearLocalBiometric(); sendBiometricStatus(reply); return; }
+                    if ("enroll".equals(command)) { openAndroidEnrollment(reply); return; }
+                    if ("enable".equals(command) || "authenticate".equals(command)) {
+                        biometricReply=reply;
+                        if ("enable".equals(command)) beginBiometricEnrollment(); else beginBiometricUnlock();
+                    }
+                });
+        }
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
@@ -131,9 +156,8 @@ public class MainActivity extends FragmentActivity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
-                if (host.equals("script.google.com")
-                    || host.equals("script.googleusercontent.com")
-                    || host.equals("accounts.google.com")) {
+                if (!request.isForMainFrame()) return !"https".equalsIgnoreCase(uri.getScheme());
+                if (trustedAppPage(uri.toString()) || host.equals("accounts.google.com")) {
                     return false;
                 }
                 if ("https".equalsIgnoreCase(uri.getScheme())) {
@@ -147,6 +171,8 @@ public class MainActivity extends FragmentActivity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                biometricReply = null;
+                if (activeBiometricPrompt != null) activeBiometricPrompt.cancelAuthentication();
                 errorView.setVisibility(View.GONE);
                 progressBar.setVisibility(View.VISIBLE);
             }
@@ -218,6 +244,7 @@ public class MainActivity extends FragmentActivity {
             .setUserAuthenticationRequired(true)
             .setUserAuthenticationValidityDurationSeconds(-1);
 
+        if (Build.VERSION.SDK_INT >= 30) builder.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             builder.setInvalidatedByBiometricEnrollment(true);
         }
@@ -356,49 +383,63 @@ public class MainActivity extends FragmentActivity {
         } catch (Exception ignored) { }
     }
 
-    private void notifyJavascript(String callback, String value) {
-        runOnUiThread(() -> {
-            if (webView == null) return;
-            String quoted = JSONObject.quote(value == null ? "" : value);
-            webView.evaluateJavascript(
-                "if (typeof window." + callback + " === 'function') window." + callback + "(" + quoted + ");",
-                null
-            );
-        });
+    private boolean trustedScriptHost(String host) {
+        return host.equals("script.google.com") || host.equals("script.googleusercontent.com")
+            || host.endsWith(".script.googleusercontent.com") || host.endsWith("-script.googleusercontent.com");
     }
 
-    private final class BiometricBridge {
-        @JavascriptInterface
-        public boolean isAvailable() {
-            return isBiometricAvailable();
-        }
+    private boolean trustedAppPage(String url) {
+        if (url == null) return false;
+        Uri uri=Uri.parse(url);
+        if (!"https".equals(uri.getScheme())) return false;
+        String host=uri.getHost()==null?"":uri.getHost().toLowerCase(java.util.Locale.ROOT);
+        return (host.equals("script.google.com") && Uri.parse(APP_URL).getPath().equals(uri.getPath()))
+            || (host.equals("script.googleusercontent.com") && uri.getPath()!=null && uri.getPath().startsWith("/macros/echo"));
+    }
 
-        @JavascriptInterface
-        public boolean isEnabled() {
-            return biometricPrefs != null
-                && biometricPrefs.getBoolean("enabled", false)
-                && !biometricPrefs.getString("secret_data", "").isEmpty();
-        }
+    private void replyMessage(JavaScriptReplyProxy reply, String type, Object value) {
+        if (reply==null) return;
+        try {
+            JSONObject msg=new JSONObject();
+            msg.put("type",type);
+            msg.put("value",value);
+            reply.postMessage(msg.toString());
+        } catch(Exception ignored) {}
+    }
 
-        @JavascriptInterface
-        public String availabilityMessage() {
-            return biometricAvailabilityMessage();
-        }
+    private void sendBiometricStatus(JavaScriptReplyProxy reply) {
+        try {
+            int status=biometricStatus();
+            JSONObject data=new JSONObject();
+            data.put("available",status==BiometricManager.BIOMETRIC_SUCCESS);
+            data.put("enabled",biometricPrefs.getBoolean("enabled",false)&&!biometricPrefs.getString("secret_data","").isEmpty());
+            data.put("canEnroll",status==BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED);
+            data.put("message",biometricAvailabilityMessage());
+            replyMessage(reply,"status",data);
+        } catch(Exception e) { replyMessage(reply,"onNativeBiometricError","Não foi possível verificar a digital."); }
+    }
 
-        @JavascriptInterface
-        public void enableBiometric() {
-            runOnUiThread(() -> beginBiometricEnrollment());
+    private void openAndroidEnrollment(JavaScriptReplyProxy reply) {
+        try {
+            Intent intent;
+            if(Build.VERSION.SDK_INT>=30) {
+                intent=new Intent(Settings.ACTION_BIOMETRIC_ENROLL);
+                intent.putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG);
+            } else { intent=new Intent(Settings.ACTION_SECURITY_SETTINGS); }
+            startActivity(intent);
+        } catch(Exception e) {
+            replyMessage(reply,"onNativeBiometricError","Abra as configurações de Segurança do Android e cadastre sua digital.");
         }
+    }
 
-        @JavascriptInterface
-        public void authenticateBiometric() {
-            runOnUiThread(() -> beginBiometricUnlock());
-        }
-
-        @JavascriptInterface
-        public void clearBiometric() {
-            runOnUiThread(() -> clearLocalBiometric());
-        }
+    private void notifyJavascript(String callback, String value) {
+        runOnUiThread(() -> {
+            JavaScriptReplyProxy reply=biometricReply;
+            biometricReply=null;
+            if (webView==null || !trustedAppPage(webView.getUrl())) return;
+            replyMessage(reply,callback,value==null?"":value);
+            sendBiometricStatus(reply);
+        });
     }
 
     @Override
@@ -414,7 +455,7 @@ public class MainActivity extends FragmentActivity {
     protected void onDestroy() {
         if (webView != null) {
             webView.stopLoading();
-            webView.removeJavascriptInterface("MeuConsumoNative");
+            if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.removeWebMessageListener(webView,"MeuConsumoChannel");
             webView.setWebViewClient(null);
             webView.destroy();
             webView = null;

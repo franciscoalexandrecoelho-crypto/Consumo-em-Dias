@@ -144,6 +144,8 @@ input,select,textarea{background:#1a1a1a;border-color:#493034;color:#fff}
 .footnote{color:#aaa}
 @media(max-width:380px){.brand-name{font-size:18px}.brand-mark{width:34px;flex-basis:34px}.feature-card{height:160px;min-height:160px}.feature-copy .service-name{font-size:21px}.month-summary-row{padding:11px 10px}.month-summary-row .sum-value{font-size:10px}}
 
+.toast{z-index:65}
+.brand-mark{font-size:0;align-items:flex-end;gap:3px;overflow:hidden}.brand-mark span{font-size:0!important;display:block;flex:1;min-width:0;background:#f12d35;border-radius:2px 2px 0 0}.brand-mark span:nth-child(1){height:22%}.brand-mark span:nth-child(2){height:45%}.brand-mark span:nth-child(3){height:70%}.brand-mark span:nth-child(4){height:95%}
 </style></head>
 <body>
 <div class="app">
@@ -155,6 +157,48 @@ input,select,textarea{background:#1a1a1a;border-color:#493034;color:#fff}
 const APP_VERSION="__APP_VERSION__";
 let appData={categories:[],allCategories:[],monthlyBills:[],vehicles:[],refuelings:[],customRecords:[],settings:{}};
 let currentView="home",currentVehicleId="",toastTimer=null,sessionToken="",securityStatus={passwordConfigured:false};
+const FIXED_CATEGORIES=[{categoria_id:"enel",nome:"Enel",tipo_registro:"mensal",unidade:"kWh",icone:"⚡",foto_url:"",ativo:true},{categoria_id:"cagece",nome:"Cagece",tipo_registro:"mensal",unidade:"m³",icone:"💧",foto_url:"",ativo:true}];
+function isFixedCategory(id){return FIXED_CATEGORIES.some(c=>c.categoria_id===String(id).trim().toLowerCase());}
+function normalizeAppData(d){
+ if(!d||typeof d!=="object")throw new Error("Não foi possível receber os dados da planilha.");
+ const all=Array.isArray(d.allCategories)?d.allCategories:[], active=Array.isArray(d.categories)?d.categories:[];
+ const fixed=FIXED_CATEGORIES.map(base=>{const existing=all.concat(active).find(c=>c&&String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||{};return Object.assign({},base,existing,{categoria_id:base.categoria_id,tipo_registro:"mensal",unidade:base.unidade,ativo:true,nome:existing.nome||base.nome});});
+ d.categories=fixed.concat(active.filter(c=>c&&!isFixedCategory(c.categoria_id)));
+ d.allCategories=fixed.concat((all.length?all:active).filter(c=>c&&!isFixedCategory(c.categoria_id)));
+ ["monthlyBills","vehicles","refuelings","customRecords"].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[];});
+ d.settings=d.settings||{};
+ return d;
+}
+let nativeBioStatus={available:false,enabled:false,canEnroll:false,message:"Verificando leitor de digital..."};
+const bioChannel=window.MeuConsumoChannel||null;
+const bioNative=bioChannel?{
+ isAvailable:()=>nativeBioStatus.available,
+ isEnabled:()=>nativeBioStatus.enabled,
+ availabilityMessage:()=>nativeBioStatus.message,
+ enableBiometric:()=>bioChannel.postMessage("enable"),
+ authenticateBiometric:()=>bioChannel.postMessage("authenticate"),
+ clearBiometric:()=>bioChannel.postMessage("clear"),
+ openEnrollment:()=>bioChannel.postMessage("enroll"),
+ refresh:()=>bioChannel.postMessage("status")
+}:null;
+if(bioChannel){
+ bioChannel.onmessage=function(e){
+  let m;try{m=JSON.parse(e.data);}catch(err){return;}
+  if(m.type==="status"){
+   const changed=JSON.stringify(nativeBioStatus)!==JSON.stringify(m.value);
+   nativeBioStatus=m.value;
+   if(changed){
+    const title=document.querySelector("#modal-root .modal-head h3");
+    if(title&&title.textContent==="Segurança")openSecurityPanel(false);
+    else if(document.querySelector("#auth-root .auth-screen")&&!document.querySelector("#auth-root input[name=password]:focus"))renderLogin();
+   }
+  }else if(m.type==="onNativeBiometricSecretCreated"){nativeBioStatus.enabled=true;onNativeBiometricSecretCreated(m.value);}
+  else if(m.type==="onNativeBiometricSecret"){onNativeBiometricSecret(m.value);}
+  else if(m.type==="onNativeBiometricError"){onNativeBiometricError(m.value);bioNative.refresh();}
+ };
+ bioNative.refresh();
+ window.addEventListener("focus",()=>bioNative.refresh());
+}
 function startApp(){
  google.script.run.withSuccessHandler(function(status){
   securityStatus=status||{passwordConfigured:false};
@@ -164,14 +208,14 @@ function startApp(){
 }
 function loadAppData(){
  google.script.run.withSuccessHandler(function(d){
-  appData=d||appData;
+  appData=normalizeAppData(d);
   document.documentElement.dataset.theme=(appData.settings&&appData.settings.tema)||"dark";
   document.getElementById("auth-root").innerHTML="";
   render();
  }).withFailureHandler(function(e){renderLogin();showError(e);}).getInitialData(sessionToken);
 }
 function renderLogin(){
- const nativeEnabled=!!(window.MeuConsumoNative&&window.MeuConsumoNative.isEnabled());
+ const nativeEnabled=!!(bioNative&&bioNative.isEnabled());
  const biometricButton=nativeEnabled?'<div class="footnote" style="text-align:center;margin:13px 0 8px">OU</div><button type="button" class="btn secondary" onclick="unlockWithBiometric()">Entrar com digital</button>':"";
  document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">MEUCONSUMO</div><h1>Aplicativo bloqueado</h1><p>Digite sua senha ou use a impressão digital cadastrada neste aparelho.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Senha do aplicativo</label><input name="password" type="password" autocomplete="current-password" minlength="6" required autofocus></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Desbloquear</button></form>'+biometricButton+'</section></div>';
  const input=document.querySelector('#auth-root input[name="password"]');if(input)input.focus();
@@ -202,30 +246,28 @@ function drawHome(){
  const month=currentMonth();
  const monthly=appData.categories.filter(c=>String(c.tipo_registro)==="mensal");
  const events=appData.categories.filter(c=>String(c.tipo_registro)!=="mensal");
- const ordered=monthly.slice().sort(function(a,b){
-  const aa=String(a.nome||"").toLowerCase(),bb=String(b.nome||"").toLowerCase();
-  const rank=function(n){return n.indexOf("enel")>=0||n.indexOf("energia")>=0?0:n.indexOf("cagece")>=0||n.indexOf("água")>=0||n.indexOf("agua")>=0?1:2;};
-  return rank(aa)-rank(bb);
- });
+ const ordered=monthly.filter(c=>isFixedCategory(c.categoria_id)).sort((a,b)=>FIXED_CATEGORIES.findIndex(x=>x.categoria_id===a.categoria_id)-FIXED_CATEGORIES.findIndex(x=>x.categoria_id===b.categoria_id));
  let h='<div class="grid dashboard-grid">';
- ordered.forEach(function(c){h+=dashboardMonthlyCard(c,month);});
- if(readLocalPref("feature_vehicles",true))h+=dashboardVehicleCard(appData.vehicles[0],month);
- h+='<button class="service-card add-card" onclick="openCategoryModal()"><span class="plus">+</span><strong>Adicionar Aba</strong><span class="service-meta">Criar nova função</span></button>';
- h+='</div>';
+ ordered.forEach(c=>{h+=dashboardMonthlyCard(c,month);});
+ h+=dashboardVehicleCard(appData.vehicles[0],month);
+ h+='<button class="service-card add-card" onclick="openCategoryModal()"><span class="plus">+</span><strong>Adicionar Aba</strong><span class="service-meta">Criar nova função</span></button></div>';
+ const customMonthly=monthly.filter(c=>!isFixedCategory(c.categoria_id));
+ if(customMonthly.length&&readLocalPref("feature_custom",true)){h+='<div class="section-head"><h2>Outras abas mensais</h2></div><div class="grid">';customMonthly.forEach(c=>{h+=dashboardMonthlyCard(c,month);});h+='</div>';}
+ if(appData.vehicles.length>1){h+='<div class="section-head"><h2>Outros veículos</h2></div><div class="grid">';appData.vehicles.slice(1).forEach(v=>{h+=dashboardVehicleCard(v,month);});h+='</div>';}
  if(events.length&&readLocalPref("feature_custom",true)){
   h+='<div class="section-head"><h2>Outras funções</h2><button onclick="navigate(\'manage\')">Gerenciar</button></div><div class="grid">';
   events.forEach(function(c){h+=dashboardEventCard(c);});
   h+='</div>';
  }
- const energy=ordered.find(function(c){const n=String(c.nome||"").toLowerCase();return n.indexOf("enel")>=0||n.indexOf("energia")>=0;})||ordered[0];
- const water=ordered.find(function(c){const n=String(c.nome||"").toLowerCase();return n.indexOf("cagece")>=0||n.indexOf("água")>=0||n.indexOf("agua")>=0;})||ordered[1];
+ const energy=ordered.find(c=>c.categoria_id==="enel");
+ const water=ordered.find(c=>c.categoria_id==="cagece");
  const energyRows=energy?appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(energy.categoria_id)&&String(b.mes_referencia).slice(0,7)===month;}):[];
  const waterRows=water?appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(water.categoria_id)&&String(b.mes_referencia).slice(0,7)===month;}):[];
  const fuelRows=appData.refuelings.filter(function(r){return String(r.data).slice(0,7)===month;});
  h+='<section class="month-summary"><div class="month-summary-head"><span>▥ &nbsp;Resumo do Mês</span><small>'+escapeHtml(monthLabel(month))+'</small></div>';
  h+=dashboardSummaryRow("⚡","Energia ("+(energy?escapeHtml(energy.nome):"Enel")+")",sum(energyRows,"consumo"),energy?energy.unidade:"kWh",sum(energyRows,"valor_fatura"));
  h+=dashboardSummaryRow("💧","Água ("+(water?escapeHtml(water.nome):"Cagece")+")",sum(waterRows,"consumo"),water?water.unidade:"m³",sum(waterRows,"valor_fatura"));
- if(readLocalPref("feature_vehicles",true))h+=dashboardSummaryRow("⛽","Combustível (Moto)",sum(fuelRows,"litros"),"L",sum(fuelRows,"valor_total"));
+ h+=dashboardSummaryRow("⛽","Combustível (Moto)",sum(fuelRows,"litros"),"L",sum(fuelRows,"valor_total"));
  h+='</section>';
  if(readLocalPref("feature_reports",true))h+='<div class="section-head"><h2>Seus registros</h2><button onclick="navigate(\'history\')">Ver relatórios</button></div>';
  document.getElementById("main").innerHTML=h;
@@ -240,7 +282,7 @@ function dashboardMonthlyCard(c,month){
  return '<button class="service-card feature-card '+art+'"'+style+' onclick="openBillForm(&quot;'+attr(c.categoria_id)+'&quot;)"><span class="card-badge">'+badge+'</span><span class="feature-copy"><span class="service-name">'+escapeHtml(c.nome)+'</span><span class="service-meta">Consumo de '+(art==="art-electric"?"Energia":(art==="art-water"?"Água":escapeHtml(c.unidade||"Consumo")))+'</span><span class="card-detail">'+detail+'</span></span></button>';
 }
 function dashboardVehicleCard(v,month){
- if(!v)return '<button class="service-card feature-card art-moto" onclick="openVehicleModal()"><span class="card-badge">⛽</span><span class="feature-copy"><span class="service-name">Moto</span><span class="service-meta">Consumo de Combustível</span><span class="card-detail">Toque para cadastrar seu veículo</span></span></button>';
+ if(!v)return '<button class="service-card feature-card art-moto" onclick="openVehicleModal()"><span class="card-badge">⛽</span><span class="feature-copy"><span class="service-name">Veículos</span><span class="service-meta">Consumo de Combustível</span><span class="card-detail">Toque para cadastrar seu veículo</span></span></button>';
  const rows=appData.refuelings.filter(function(r){return String(r.veiculo_id)===String(v.veiculo_id)&&String(r.data).slice(0,7)===month;});
  const style=v.foto_url?' style="background-image:linear-gradient(180deg,rgba(0,0,0,.02),rgba(0,0,0,.84)),url(&quot;'+attr(v.foto_url)+'&quot;)"':'';
  return '<button class="service-card feature-card art-moto"'+style+' onclick="openVehicle(&quot;'+attr(v.veiculo_id)+'&quot;)"><span class="card-badge">⛽</span><span class="feature-copy"><span class="service-name">'+escapeHtml(v.nome||"Moto")+'</span><span class="service-meta">Consumo de Combustível</span><span class="card-detail">'+num(sum(rows,"litros"))+' L  |  '+money(sum(rows,"valor_total"))+'</span></span></button>';
@@ -291,7 +333,7 @@ function drawHistory(){
 function drawSettings(){
  let h='<div class="settings-list">';
  h+=settingsOption("👤","Perfil","Alterar foto, nome e dados","openProfileModal()");
- h+=settingsOption("♙","Segurança","Trocar senha e opções de acesso","openSecurityPanel()");
+ h+=settingsOption("♙","Segurança","Trocar senha, cadastrar digital","openSecurityPanel()");
  h+=settingsOption("◉","Tema","Alterar tema e cores do aplicativo","openThemePanel()");
  h+=settingsOption("▦","Gerenciar Abas","Adicionar, personalizar, ativar ou desativar abas","navigate(&quot;manage&quot;)");
  h+=settingsOption("⚙","Funções do Aplicativo","Ativar ou desativar recursos","openFeaturesModal()");
@@ -307,7 +349,7 @@ function settingsOption(icon,title,description,action){
 function drawManage(){
  const cats=appData.allCategories||appData.categories||[];
  let h='<div class="page-heading"><h1>Suas abas</h1></div><div class="subline">Adicione categorias e controle quais aparecem no painel.</div><div class="section-head"><h2>Categorias cadastradas</h2><button onclick="openCategoryModal()">+ Adicionar</button></div><section class="card">';
- if(cats.length){cats.forEach(function(c){const active=String(c.ativo).toUpperCase()!=="FALSE";h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" onclick="openPhotoModal(&quot;'+attr(c.categoria_id)+'&quot;)">Foto</button><button class="btn secondary" onclick="toggleCategory(&quot;'+attr(c.categoria_id)+'&quot;,'+(!active)+')">'+(active?"Desativar":"Reativar")+'</button></div></div>';});}
+ if(cats.length){cats.forEach(function(c){const active=String(c.ativo).toUpperCase()!=="FALSE";h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" onclick="openPhotoModal(&quot;'+attr(c.categoria_id)+'&quot;)">Foto</button>'+(isFixedCategory(c.categoria_id)?'<span class="pill">Fixa</span>':'<button class="btn secondary" onclick="toggleCategory(&quot;'+attr(c.categoria_id)+'&quot;,'+(!active)+')">'+(active?"Desativar":"Reativar")+'</button>')+'</div></div>';});}
  else h+='<div class="setting-desc">Nenhuma aba cadastrada.</div>';
  h+='</section><div class="section-head"><h2>Veículos</h2><button onclick="openVehicleModal()">+ Adicionar</button></div><section class="card">';
  if(appData.vehicles.length){appData.vehicles.forEach(function(v){h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(v.nome)+'</div><div class="setting-desc">'+escapeHtml([v.marca,v.modelo,v.ano].filter(Boolean).join(" "))+'</div></div><span class="pill">Ativo</span></div>';});}
@@ -325,14 +367,15 @@ function openPasswordModal(){
 }
 function submitSetPassword(ev){
  ev.preventDefault();const f=ev.target;if(f.newPassword.value!==f.confirmPassword.value){showToast("As senhas não são iguais.");return;}busy(f,true);
- google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||sessionToken;securityStatus.passwordConfigured=true;closeModal();showToast("Senha criada. O aplicativo ficará protegido.");render();}).withFailureHandler(function(e){busy(f,false);showError(e);}).setupAppPassword(f.newPassword.value);
+ google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||sessionToken;securityStatus.passwordConfigured=true;closeModal();showToast("Senha criada. Agora você pode cadastrar a digital.");render();openSecurityPanel();}).withFailureHandler(function(e){busy(f,false);showError(e);}).setupAppPassword(f.newPassword.value);
 }
 function submitChangePassword(ev){
  ev.preventDefault();const f=ev.target;if(f.newPassword.value!==f.confirmPassword.value){showToast("As senhas novas não são iguais.");return;}busy(f,true);
- google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||sessionToken;closeModal();showToast("Senha alterada com sucesso.");}).withFailureHandler(function(e){busy(f,false);showError(e);}).changeAppPassword(f.currentPassword.value,f.newPassword.value,sessionToken);
+ google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||sessionToken;closeModal();securityStatus.biometricConfigured=false;if(bioNative)bioNative.clearBiometric();showToast("Senha alterada. Cadastre a digital novamente.");openSecurityPanel();}).withFailureHandler(function(e){busy(f,false);showError(e);}).changeAppPassword(f.currentPassword.value,f.newPassword.value,sessionToken);
 }
 function lockApp(){sessionToken="";renderLogin();showToast("Aplicativo bloqueado.");}
 function toggleCategory(id,active){
+ if(isFixedCategory(id)&&!active){showToast("Esta aba é fixa.");return;}
  google.script.run.withSuccessHandler(function(){showToast(active?"Aba reativada.":"Aba desativada.");reloadData();}).withFailureHandler(showError).setCategoryActive(id,active,sessionToken);
 }
 function openPhotoModal(id){
@@ -358,7 +401,7 @@ function openCustomForm(id){const c=findCategory(id);if(!c)return;showModal("Nov
 function submitCustom(ev,id){ev.preventDefault();const f=ev.target,c=findCategory(id),p={categoryId:id,date:f.date.value,quantity:f.quantity.value,amount:f.amount.value,unit:c.unidade,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Registro salvo.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveCustomRecord(p,sessionToken);}
 function changeTheme(theme){document.documentElement.dataset.theme=theme;google.script.run.withSuccessHandler(()=>{appData.settings.tema=theme;showToast("Tema atualizado.");}).withFailureHandler(showError).saveSetting("tema",theme,sessionToken);}
 function checkUpdates(){showToast("Verificando atualizações...");google.script.run.withSuccessHandler(r=>{if(r.updateAvailable){if(confirm("Há uma nova versão ("+r.latestVersion+"). Atualizar agora?"))window.location.reload();}else showToast("Você já está usando a versão mais recente.");}).withFailureHandler(showError).checkForUpdates(APP_VERSION,sessionToken);}
-function reloadData(){google.script.run.withSuccessHandler(d=>{appData=d||appData;render();}).withFailureHandler(showError).getInitialData(sessionToken);}
+function reloadData(){google.script.run.withSuccessHandler(d=>{appData=normalizeAppData(d);render();}).withFailureHandler(showError).getInitialData(sessionToken);}
 
 function readLocalPref(key,fallback){
  try{const value=localStorage.getItem("meuconsumo_"+key);if(value===null)return fallback;return value==="true";}
@@ -381,20 +424,24 @@ function submitProfile(ev){
  try{localStorage.setItem("meuconsumo_profile",JSON.stringify({name:String(f.profileName.value||"").trim(),photo:photo}));}catch(e){showError(e);return;}
  closeModal();showToast("Perfil salvo neste aparelho.");
 }
-function openSecurityPanel(){
+function openSecurityPanel(refresh=true){
+ if(refresh&&bioNative)bioNative.refresh();
  const configured=securityStatus.passwordConfigured;
- const nativeAvailable=!!(window.MeuConsumoNative&&window.MeuConsumoNative.isAvailable());
- const nativeEnabled=!!(window.MeuConsumoNative&&window.MeuConsumoNative.isEnabled());
+ const nativeAvailable=!!(bioNative&&bioNative.isAvailable());
+ const nativeEnabled=!!(bioNative&&bioNative.isEnabled());
  const serverEnabled=!!securityStatus.biometricConfigured;
  let bioDescription="";
  let bioAction="";
  if(!configured){
   bioDescription="Crie uma senha do aplicativo antes de ativar a impressão digital.";
-  bioAction='<button class="btn secondary" onclick="closeModal();openPasswordModal()">Criar senha</button>';
- }else if(!window.MeuConsumoNative){
-  bioDescription="A digital está disponível na versão Android instalada no celular.";
+  bioAction='<button class="btn" onclick="closeModal();openPasswordModal()">Cadastrar digital</button>';
+ }else if(!bioNative){
+  bioDescription="Instale o APK 1.4.1 ou superior para usar a digital.";
+ }else if(typeof securityStatus.biometricConfigured==="undefined"){
+  bioDescription="Atualize e implante o Code.gs no Apps Script para liberar o cadastro.";
  }else if(!nativeAvailable){
-  bioDescription=window.MeuConsumoNative.availabilityMessage();
+  bioDescription=escapeHtml(bioNative.availabilityMessage());
+  if(nativeBioStatus.canEnroll)bioAction='<button class="btn" onclick="bioNative.openEnrollment()">Cadastrar no celular</button>';
  }else if(nativeEnabled&&serverEnabled){
   bioDescription="Impressão digital ativada neste aparelho. Use-a para desbloquear o aplicativo.";
   bioAction='<button class="btn secondary" onclick="disableBiometricLogin()">Desativar</button>';
@@ -406,10 +453,10 @@ function openSecurityPanel(){
 }
 function enableBiometricLogin(){
  if(!securityStatus.passwordConfigured){showToast("Crie uma senha do aplicativo antes de ativar a digital.");openPasswordModal();return;}
- if(!window.MeuConsumoNative){showToast("Instale a versão Android do MeuConsumo para cadastrar a digital.");return;}
+ if(!bioNative){showToast("Instale a versão Android do MeuConsumo para cadastrar a digital.");return;}
  if(!sessionToken){showToast("Entre com sua senha antes de ativar a digital.");return;}
- if(!window.MeuConsumoNative.isAvailable()){showToast(window.MeuConsumoNative.availabilityMessage());return;}
- window.MeuConsumoNative.enableBiometric();
+ if(!bioNative.isAvailable()){showToast(bioNative.availabilityMessage());return;}
+ bioNative.enableBiometric();
 }
 function onNativeBiometricSecretCreated(secret){
  google.script.run.withSuccessHandler(function(){
@@ -418,13 +465,13 @@ function onNativeBiometricSecretCreated(secret){
   showToast("Impressão digital ativada neste aparelho.");
   openSecurityPanel();
  }).withFailureHandler(function(e){
-  if(window.MeuConsumoNative)window.MeuConsumoNative.clearBiometric();
+  if(bioNative)bioNative.clearBiometric();
   showError(e);
  }).registerBiometricDevice(secret,sessionToken);
 }
 function unlockWithBiometric(){
- if(!window.MeuConsumoNative||!window.MeuConsumoNative.isEnabled()){showToast("Cadastre sua digital nas configurações de Segurança.");return;}
- window.MeuConsumoNative.authenticateBiometric();
+ if(!bioNative||!bioNative.isEnabled()){showToast("Cadastre sua digital nas configurações de Segurança.");return;}
+ bioNative.authenticateBiometric();
 }
 function onNativeBiometricSecret(secret){
  google.script.run.withSuccessHandler(function(r){
@@ -437,12 +484,14 @@ function onNativeBiometricSecret(secret){
  }).loginAppWithBiometric(secret);
 }
 function onNativeBiometricError(message){
+ const error=document.getElementById("auth-error");
+ if(error)error.textContent=message||"Não foi possível autenticar com a digital.";
  showToast(message||"Não foi possível autenticar com a digital.");
 }
 function disableBiometricLogin(){
  if(!sessionToken){showToast("Entre com sua senha antes de desativar a digital.");return;}
  google.script.run.withSuccessHandler(function(){
-  if(window.MeuConsumoNative)window.MeuConsumoNative.clearBiometric();
+  if(bioNative)bioNative.clearBiometric();
   securityStatus.biometricConfigured=false;
   showToast("Impressão digital desativada.");
   openSecurityPanel();
@@ -453,7 +502,7 @@ function openThemePanel(){
  showModal("Tema do aplicativo",'<p class="setting-desc">Escolha as cores que deseja utilizar.</p><div class="form-actions"><button class="btn '+(theme==="dark"?"":"secondary")+'" onclick="changeTheme(&quot;dark&quot;);closeModal()">Escuro</button><button class="btn '+(theme==="light"?"":"secondary")+'" onclick="changeTheme(&quot;light&quot;);closeModal()">Claro</button></div>');
 }
 function openFeaturesModal(){
- showModal("Funções do Aplicativo",'<form onsubmit="saveFeatureSettings(event)"><div class="setting-row"><label><input name="vehicles" type="checkbox" style="width:auto" '+(readLocalPref("feature_vehicles",true)?"checked":"")+'> Controle de combustível e veículos</label></div><div class="setting-row"><label><input name="reports" type="checkbox" style="width:auto" '+(readLocalPref("feature_reports",true)?"checked":"")+'> Relatórios e histórico</label></div><div class="setting-row"><label><input name="custom" type="checkbox" style="width:auto" '+(readLocalPref("feature_custom",true)?"checked":"")+'> Categorias personalizadas</label></div><p class="footnote">Desativar um recurso apenas oculta sua área no painel; os registros salvos não são apagados.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar</button></div></form>');
+ showModal("Funções do Aplicativo",'<form onsubmit="saveFeatureSettings(event)"><div class="setting-row"><label><input name="vehicles" type="checkbox" style="width:auto" checked disabled> Controle de combustível e veículos (fixo)</label></div><div class="setting-row"><label><input name="reports" type="checkbox" style="width:auto" '+(readLocalPref("feature_reports",true)?"checked":"")+'> Relatórios e histórico</label></div><div class="setting-row"><label><input name="custom" type="checkbox" style="width:auto" '+(readLocalPref("feature_custom",true)?"checked":"")+'> Categorias personalizadas</label></div><p class="footnote">Desativar um recurso apenas oculta sua área no painel; os registros salvos não são apagados.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar</button></div></form>');
 }
 function saveFeatureSettings(ev){
  ev.preventDefault();const f=ev.target;writeLocalPref("feature_vehicles",!!f.vehicles.checked);writeLocalPref("feature_reports",!!f.reports.checked);writeLocalPref("feature_custom",!!f.custom.checked);closeModal();render();showToast("Funções atualizadas.");
