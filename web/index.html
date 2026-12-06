@@ -146,6 +146,8 @@ input,select,textarea{background:#1a1a1a;border-color:#493034;color:#fff}
 
 .toast{z-index:65}
 .brand-mark{font-size:0;align-items:flex-end;gap:3px;overflow:hidden}.brand-mark span{font-size:0!important;display:block;flex:1;min-width:0;background:#f12d35;border-radius:2px 2px 0 0}.brand-mark span:nth-child(1){height:22%}.brand-mark span:nth-child(2){height:45%}.brand-mark span:nth-child(3){height:70%}.brand-mark span:nth-child(4){height:95%}
+.feature-card::before,.feature-card::after,.feature-card .card-badge,.feature-card .feature-copy{pointer-events:none}
+button[data-bill-category]{cursor:pointer;touch-action:manipulation}
 </style></head>
 <body>
 <div class="app">
@@ -316,7 +318,11 @@ function drawHome(){
  h+=dashboardSummaryRow("⛽","Combustível (Moto)",sum(fuelRows,"litros"),"L",sum(fuelRows,"valor_total"));
  h+='</section>';
  if(readLocalPref("feature_reports",true))h+='<div class="section-head"><h2>Seus registros</h2><button onclick="navigate(\'history\')">Ver relatórios</button></div>';
- document.getElementById("main").innerHTML=h;
+ const main=document.getElementById("main");
+ main.innerHTML=h;
+ main.querySelectorAll("button[data-bill-category]").forEach(function(button){
+  button.addEventListener("click",function(){openBillForm(button.getAttribute("data-bill-category"));});
+ });
 }
 function dashboardMonthlyCard(c,month){
  const rows=appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(c.categoria_id);}).sort(function(a,b){return String(b.mes_referencia).localeCompare(String(a.mes_referencia));});
@@ -325,7 +331,7 @@ function dashboardMonthlyCard(c,month){
  const style=c.foto_url?' style="background-image:linear-gradient(180deg,rgba(0,0,0,.02),rgba(0,0,0,.84)),url(&quot;'+attr(c.foto_url)+'&quot;)"':'';
  const badge=(name.indexOf("cagece")>=0||name.indexOf("água")>=0||name.indexOf("agua")>=0)?"💧":(name.indexOf("enel")>=0||name.indexOf("energia")>=0?"ϟ":escapeHtml(c.icone||"📊"));
  const detail=last?num(last.consumo)+" "+escapeHtml(c.unidade||"")+"  |  "+money(last.valor_fatura):"Toque para lançar a fatura";
- return '<button class="service-card feature-card '+art+'"'+style+' onclick="openBillForm(&quot;'+attr(c.categoria_id)+'&quot;)"><span class="card-badge">'+badge+'</span><span class="feature-copy"><span class="service-name">'+escapeHtml(c.nome)+'</span><span class="service-meta">Consumo de '+(art==="art-electric"?"Energia":(art==="art-water"?"Água":escapeHtml(c.unidade||"Consumo")))+'</span><span class="card-detail">'+detail+'</span></span></button>';
+ return '<button type="button" class="service-card feature-card '+art+'"'+style+' data-bill-category="'+attr(c.categoria_id)+'" aria-label="Lançar fatura de '+attr(c.nome)+'"><span class="card-badge">'+badge+'</span><span class="feature-copy"><span class="service-name">'+escapeHtml(c.nome)+'</span><span class="service-meta">Consumo de '+(art==="art-electric"?"Energia":(art==="art-water"?"Água":escapeHtml(c.unidade||"Consumo")))+'</span><span class="card-detail">'+detail+'</span></span></button>';
 }
 function dashboardVehicleCard(v,month){
  if(!v)return '<button class="service-card feature-card art-moto" onclick="openVehicleModal()"><span class="card-badge">⛽</span><span class="feature-copy"><span class="service-name">Veículos</span><span class="service-meta">Consumo de Combustível</span><span class="card-detail">Toque para cadastrar seu veículo</span></span></button>';
@@ -434,7 +440,7 @@ function submitCategoryPhoto(ev,id){
  busy(f,true);
  google.script.run.withSuccessHandler(()=>{closeModal();showToast(url?"Foto da aba atualizada.":"Foto removida.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).updateCategoryPhoto(id,url,sessionToken);
 }
-function openBillForm(id){const c=findCategory(id);if(!c)return;const m=currentMonth(),today=todayISO();showModal("Nova conta · "+c.nome,'<form onsubmit="submitBill(event,\''+attr(id)+'\')"><div class="field"><label>Mês de referência</label><input name="month" type="month" value="'+m+'" required></div><div class="form-grid"><div class="field"><label>Início da leitura</label><input name="startDate" type="date" value="'+m+'-01" required></div><div class="field"><label>Fim da leitura</label><input name="endDate" type="date" value="'+today+'" required></div></div><div class="form-grid"><div class="field"><label>Consumo ('+escapeHtml(c.unidade)+')</label><input name="consumption" type="number" min="0.001" step="any" required></div><div class="field"><label>Valor da fatura (R$)</label><input name="amount" type="number" min="0" step="0.01" required></div></div><div class="field"><label>Observações</label><textarea name="notes"></textarea></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar conta</button></div></form>');}
+function openBillForm(id){const c=findCategory(id);if(!c){showToast("Categoria não encontrada. Atualize os dados e tente novamente.");return;}id=String(c.categoria_id);const m=currentMonth(),today=todayISO();showModal("Nova conta · "+c.nome,'<form onsubmit="submitBill(event,\''+attr(id)+'\')"><div class="field"><label>Mês de referência</label><input name="month" type="month" value="'+m+'" required></div><div class="form-grid"><div class="field"><label>Início da leitura</label><input name="startDate" type="date" value="'+m+'-01" required></div><div class="field"><label>Fim da leitura</label><input name="endDate" type="date" value="'+today+'" required></div></div><div class="form-grid"><div class="field"><label>Consumo ('+escapeHtml(c.unidade)+')</label><input name="consumption" type="number" min="0.001" step="any" required></div><div class="field"><label>Valor da fatura (R$)</label><input name="amount" type="number" min="0" step="0.01" required></div></div><div class="field"><label>Observações</label><textarea name="notes"></textarea></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar conta</button></div></form>');}
 function submitBill(ev,id){ev.preventDefault();const f=ev.target,p={categoryId:id,month:f.month.value,startDate:f.startDate.value,endDate:f.endDate.value,consumption:f.consumption.value,amount:f.amount.value,notes:f.notes.value};busy(f,true);google.script.run.withSuccessHandler(r=>{closeModal();showToast("Conta salva. Média diária: "+num(r.dailyConsumption));reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).saveMonthlyBill(p,sessionToken);}
 function openVehicleModal(){showModal("Adicionar veículo",'<form onsubmit="submitVehicle(event)"><div class="field"><label>Nome para identificar</label><input name="name" placeholder="Ex.: Minha Bros" required></div><div class="field"><label>Tipo</label><select name="type"><option value="moto">Motocicleta</option><option value="carro">Carro</option><option value="outro">Outro</option></select></div><div class="form-grid"><div class="field"><label>Marca</label><input name="brand" placeholder="Honda"></div><div class="field"><label>Modelo</label><input name="model" placeholder="Bros 160"></div><div class="field"><label>Ano</label><input name="year" placeholder="2026"></div><div class="field"><label>Placa</label><input name="plate" placeholder="ABC1D23"></div></div><div class="field"><label>Link da foto (opcional)</label><input name="photoUrl" type="url" placeholder="https://..."></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Cadastrar veículo</button></div></form>');}
 function submitVehicle(ev){ev.preventDefault();const f=ev.target,p={name:f.name.value,type:f.type.value,brand:f.brand.value,model:f.model.value,year:f.year.value,plate:f.plate.value,photoUrl:f.photoUrl.value};busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Veículo cadastrado.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).createVehicle(p,sessionToken);}
@@ -582,7 +588,14 @@ function closeModal(){document.getElementById("modal-root").innerHTML="";}
 function busy(form,on){form.querySelectorAll("button").forEach(b=>b.disabled=on);}
 function showToast(m){const e=document.getElementById("toast");e.textContent=m;e.style.display="block";clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.display="none",3200);}
 function showError(e){showToast(e&&e.message?e.message:String(e));console.error(e);}
-function findCategory(id){return appData.categories.find(c=>String(c.categoria_id)===String(id));}
+function findCategory(id){
+ const key=String(id||"").trim().toLowerCase();
+ const fixed=FIXED_CATEGORIES.find(c=>c.categoria_id===key);
+ const active=Array.isArray(appData.categories)?appData.categories:[];
+ const found=active.find(c=>c&&String(c.categoria_id||"").trim().toLowerCase()===key);
+ if(fixed)return Object.assign({},fixed,found||{},{categoria_id:fixed.categoria_id,tipo_registro:"mensal",unidade:fixed.unidade,ativo:true,nome:(found&&found.nome)||fixed.nome});
+ return found;
+}
 function findVehicle(id){return appData.vehicles.find(v=>String(v.veiculo_id)===String(id));}
 function currentMonth(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");}
 function todayISO(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}

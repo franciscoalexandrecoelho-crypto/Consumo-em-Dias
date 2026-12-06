@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "releaseDate": "2026-12-06",
-  "notes": "Correção da autenticação biométrica compatível com APK 1.4.0 e versões novas; abas fixas Enel, Cagece e Veículos sempre exibidas; atualização da interface sem cache antigo."
+  "notes": "Correção dos cliques nas abas Enel e Cagece: formulários independentes da lista carregada, eventos de clique diretos e unidades fixas."
 }
