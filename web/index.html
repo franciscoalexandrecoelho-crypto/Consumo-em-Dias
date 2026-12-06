@@ -190,7 +190,7 @@ if(bioChannel){
    if(changed){
     const title=document.querySelector("#modal-root .modal-head h3");
     if(title&&title.textContent==="Segurança")openSecurityPanel(false);
-    else if(document.querySelector("#auth-root .auth-screen")&&!document.querySelector("#auth-root input[name=password]:focus"))renderLogin();
+    else if(document.querySelector("#auth-root .auth-screen"))refreshLoginBiometricButton();
    }
   }else if(m.type==="onNativeBiometricSecretCreated"){nativeBioStatus.enabled=true;onNativeBiometricSecretCreated(m.value);}
   else if(m.type==="onNativeBiometricSecret"){onNativeBiometricSecret(m.value);}
@@ -198,6 +198,8 @@ if(bioChannel){
  };
  bioNative.refresh();
  window.addEventListener("focus",()=>bioNative.refresh());
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)bioNative.refresh();});
+ setInterval(()=>{if(document.hidden)return;const t=document.querySelector("#modal-root .modal-head h3");if(t&&t.textContent==="Segurança")bioNative.refresh();},2500);
 }
 function startApp(){
  google.script.run.withSuccessHandler(function(status){
@@ -214,10 +216,14 @@ function loadAppData(){
   render();
  }).withFailureHandler(function(e){renderLogin();showError(e);}).getInitialData(sessionToken);
 }
+function refreshLoginBiometricButton(){
+ const area=document.getElementById("login-biometric");
+ if(area)area.innerHTML=bioNative&&bioNative.isEnabled()?'<div class="footnote" style="text-align:center;margin:13px 0 8px">OU</div><button type="button" class="btn secondary" onclick="unlockWithBiometric()">Entrar com digital</button>':"";
+}
 function renderLogin(){
  const nativeEnabled=!!(bioNative&&bioNative.isEnabled());
  const biometricButton=nativeEnabled?'<div class="footnote" style="text-align:center;margin:13px 0 8px">OU</div><button type="button" class="btn secondary" onclick="unlockWithBiometric()">Entrar com digital</button>':"";
- document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">MEUCONSUMO</div><h1>Aplicativo bloqueado</h1><p>Digite sua senha ou use a impressão digital cadastrada neste aparelho.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Senha do aplicativo</label><input name="password" type="password" autocomplete="current-password" minlength="6" required autofocus></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Desbloquear</button></form>'+biometricButton+'</section></div>';
+ document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">MEUCONSUMO</div><h1>Aplicativo bloqueado</h1><p>Digite sua senha ou use a impressão digital cadastrada neste aparelho.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Senha do aplicativo</label><input name="password" type="password" autocomplete="current-password" minlength="6" required autofocus></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Desbloquear</button></form><div id="login-biometric">'+biometricButton+'</div></section></div>';
  const input=document.querySelector('#auth-root input[name="password"]');if(input)input.focus();
 }
 function submitLogin(ev){
@@ -459,6 +465,7 @@ function enableBiometricLogin(){
  bioNative.enableBiometric();
 }
 function onNativeBiometricSecretCreated(secret){
+ if(!sessionToken){if(bioNative)bioNative.clearBiometric();showToast("Entre com sua senha e tente novamente.");return;}
  google.script.run.withSuccessHandler(function(){
   securityStatus.biometricConfigured=true;
   closeModal();
@@ -474,6 +481,7 @@ function unlockWithBiometric(){
  bioNative.authenticateBiometric();
 }
 function onNativeBiometricSecret(secret){
+ if(!document.querySelector("#auth-root .auth-screen"))return;
  google.script.run.withSuccessHandler(function(r){
   sessionToken=r.sessionToken||"";
   loadAppData();
@@ -493,6 +501,7 @@ function disableBiometricLogin(){
  google.script.run.withSuccessHandler(function(){
   if(bioNative)bioNative.clearBiometric();
   securityStatus.biometricConfigured=false;
+  nativeBioStatus.enabled=false;
   showToast("Impressão digital desativada.");
   openSecurityPanel();
  }).withFailureHandler(showError).disableBiometricDevice(sessionToken);
