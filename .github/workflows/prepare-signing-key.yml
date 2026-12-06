@@ -1,0 +1,50 @@
+name: Prepare permanent signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Gerar a chave permanente do MeuConsumo (uma única vez)
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - name: Validar senha de assinatura
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${KEYSTORE_PASSWORD}" ]]; then
+            echo "::error::Antes, crie o segredo ANDROID_KEYSTORE_PASSWORD em Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [[ ${#KEYSTORE_PASSWORD} -lt 16 ]]; then
+            echo "::error::Use uma senha exclusiva com pelo menos 16 caracteres."
+            exit 1
+          fi
+
+      - name: Criar keystore permanente
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/meuconsumo-permanent-signing.p12" \
+            -storetype PKCS12 \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEYSTORE_PASSWORD" \
+            -alias meuconsumo \
+            -keyalg RSA -keysize 4096 -validity 10000 \
+            -dname "CN=MeuConsumo, OU=Android, O=MeuConsumo, L=Jaguaruana, ST=Ceara, C=BR" \
+            -noprompt
+          base64 -w 0 "$RUNNER_TEMP/meuconsumo-permanent-signing.p12" > "$RUNNER_TEMP/ANDROID_KEYSTORE_BASE64.txt"
+
+      - name: Entregar somente a cópia codificada da chave
+        uses: actions/upload-artifact@v4
+        with:
+          name: meuconsumo-signing-key-base64
+          path: ${{ runner.temp }}/ANDROID_KEYSTORE_BASE64.txt
+          if-no-files-found: error
+          retention-days: 1
