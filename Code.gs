@@ -112,7 +112,8 @@ function getInitialData(sessionToken) {
     refuelings: readObjects_("Abastecimentos"),
     customRecords: readObjects_("RegistrosPersonalizados"),
     settings: getSettings_(),
-    appVersion: getRemoteVersion_()
+    appVersion: getRemoteVersion_(),
+    recordActions: true
   };
 }
 
@@ -649,5 +650,124 @@ function round_(value, decimals) {
 function escapeHtml_(value) {
   return String(value).replace(/[&<>"']/g, function(char) {
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char];
+  });
+}
+
+/** Edita um lançamento existente, preservando ID, categoria e data de criação. */
+function updateRecord(kind, id, payload, sessionToken) {
+  requireAppSession_(sessionToken);
+  payload = payload || {};
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const target = recordTarget_(kind, id);
+    const row = target.rows[target.index].slice();
+    if (kind === "bill") {
+      const month = requiredText_(payload.month, "Mês de referência");
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Mês inválido.");
+      const start = recordDate_(payload.startDate);
+      const end = recordDate_(payload.endDate);
+      const days = inclusiveDays_(start, end);
+      const consumption = positiveNumber_(payload.consumption, "Consumo");
+      const amount = recordAmount_(payload.amount, "Valor da fatura");
+      row.splice(2, 8, month, start, end, consumption, amount, round_(amount/consumption,4), round_(consumption/days,4), round_(amount/days,2));
+      row[11] = recordNotes_(payload.notes);
+    } else if (kind === "custom") {
+      row[2] = recordDate_(payload.date);
+      row[3] = positiveNumber_(payload.quantity, "Quantidade");
+      row[5] = recordAmount_(payload.amount, "Valor");
+      row[6] = recordNotes_(payload.notes);
+    } else {
+      row[2] = recordDate_(payload.date);
+      row[3] = positiveNumber_(payload.liters, "Litros");
+      row[4] = positiveNumber_(payload.amount, "Valor pago");
+      row[5] = round_(row[4]/row[3],3);
+      row[6] = payload.odometer === "" || payload.odometer == null ? "" : recordAmount_(payload.odometer,"Quilometragem");
+      row[9] = recordNotes_(payload.notes);
+      target.rows[target.index] = row;
+      const changes = refuelDerived_(target.rows, String(row[1]));
+      const own = changes.find(x=>x.index===target.index);
+      if (own) { row[7]=own.distance; row[8]=own.efficiency; }
+      target.sheet.getRange(target.index+1,1,1,row.length).setValues([row]);
+      changes.filter(x=>x.index!==target.index).forEach(x=>target.sheet.getRange(x.index+1,8,1,2).setValues([[x.distance,x.efficiency]]));
+      SpreadsheetApp.flush();
+      return {success:true};
+    }
+    target.sheet.getRange(target.index+1,1,1,row.length).setValues([row]);
+    SpreadsheetApp.flush();
+    return {success:true};
+  } finally { lock.releaseLock(); }
+}
+
+/** Exclui somente o lançamento selecionado após confirmação na interface. */
+function deleteRecord(kind, id, sessionToken) {
+  requireAppSession_(sessionToken);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const target = recordTarget_(kind,id);
+    if (kind === "fuel") {
+      const vehicleId=String(target.rows[target.index][1]);
+      const remaining=target.rows.slice();
+      remaining.splice(target.index,1);
+      const changes=refuelDerived_(remaining,vehicleId);
+      target.sheet.deleteRow(target.index+1);
+      changes.forEach(x=>target.sheet.getRange(x.index+1,8,1,2).setValues([[x.distance,x.efficiency]]));
+    } else target.sheet.deleteRow(target.index+1);
+    SpreadsheetApp.flush();
+    return {success:true};
+  } finally {lock.releaseLock();}
+}
+
+function recordTarget_(kind,id) {
+  const names={bill:"ContasMensais",fuel:"Abastecimentos",custom:"RegistrosPersonalizados"};
+  if (!Object.prototype.hasOwnProperty.call(names,kind)) throw new Error("Tipo de lançamento inválido.");
+  id=requiredText_(id,"Identificador");
+  const sheet=getSheet_(names[kind]);
+  const width={bill:12,fuel:11,custom:8}[kind];
+  const rows=sheet.getRange(1,1,sheet.getLastRow(),width).getValues();
+  const matches=[];
+  rows.forEach((r,i)=>{if(i>0&&String(r[0])===id)matches.push(i);});
+  if(matches.length!==1)throw new Error("Lançamento não encontrado ou duplicado. Atualize os relatórios.");
+  return {sheet:sheet,rows:rows,index:matches[0]};
+}
+
+function recordDate_(value) {
+  const s=requiredText_(value,"Data");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(s))throw new Error("Data inválida.");
+  const d=new Date(s+"T00:00:00Z");
+  if(!isFinite(d.getTime())||d.toISOString().slice(0,10)!==s)throw new Error("Data inválida.");
+  return s;
+}
+
+function recordAmount_(value,label) {
+  if(value==null||String(value).trim()==="")throw new Error(label+" é obrigatório.");
+  return nonNegativeNumber_(value,label);
+}
+
+function recordNotes_(value) {
+  const s=String(value||"");
+  return /^[=+\-@]/.test(s)?"'"+s:s;
+}
+
+function refuelDerived_(rows,vehicleId) {
+  const dateKey=v=>v instanceof Date?Utilities.formatDate(v,Session.getScriptTimeZone(),"yyyy-MM-dd"):String(v).slice(0,10);
+  const sorted=rows.map((r,index)=>({r,index})).filter(x=>x.index>0&&String(x.r[1])===vehicleId)
+    .sort((a,b)=>dateKey(a.r[2]).localeCompare(dateKey(b.r[2]))||a.index-b.index);
+  let previous=null;
+  return sorted.map(x=>{
+    const r=x.r, has=r[6]!==""&&r[6]!=null;
+    let distance="",efficiency="";
+    if(has){
+      const km=Number(r[6]);
+      if(!isFinite(km)||km<0)throw new Error("Quilometragem inválida.");
+      if(previous!==null){
+        distance=km-previous;
+        if(distance<0)throw new Error("A quilometragem deve aumentar conforme a data dos abastecimentos.");
+        if(distance>0&&Number(r[3])>0)efficiency=round_(distance/Number(r[3]),2);
+      }
+      previous=km;
+    }
+    return {index:x.index,distance:distance,efficiency:efficiency};
   });
 }

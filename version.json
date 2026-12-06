@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "releaseDate": "2026-12-06",
-  "notes": "Correção dos cliques nas abas Enel e Cagece: formulários independentes da lista carregada, eventos de clique diretos e unidades fixas."
+  "notes": "Editar e excluir lançamentos com confirmação, datas em português e médias diárias no resumo mensal."
 }

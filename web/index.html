@@ -148,6 +148,18 @@ input,select,textarea{background:#1a1a1a;border-color:#493034;color:#fff}
 .brand-mark{font-size:0;align-items:flex-end;gap:3px;overflow:hidden}.brand-mark span{font-size:0!important;display:block;flex:1;min-width:0;background:#f12d35;border-radius:2px 2px 0 0}.brand-mark span:nth-child(1){height:22%}.brand-mark span:nth-child(2){height:45%}.brand-mark span:nth-child(3){height:70%}.brand-mark span:nth-child(4){height:95%}
 .feature-card::before,.feature-card::after,.feature-card .card-badge,.feature-card .feature-copy{pointer-events:none}
 button[data-bill-category]{cursor:pointer;touch-action:manipulation}
+
+.report-card{display:block;padding:13px}
+.report-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.report-card-top>div:first-child{min-width:0;flex:1;overflow-wrap:anywhere}
+.report-card .list-value{white-space:nowrap}
+.report-actions{display:flex;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.report-actions .btn{flex:1;padding:10px 8px}
+.report-delete{background:#381317!important;color:#ff9ca0!important;border:1px solid #70282d!important}
+.month-summary-row .sum-label{min-width:0}
+.month-summary-row .sum-value{white-space:normal;min-width:0}
+.sum-daily{display:block;font-size:11px;color:#ffc2c5;line-height:1.5;margin-top:5px}
+.summary-note{padding:8px 13px 12px;color:#bdbdbd;font-size:10px;line-height:1.5;border-top:1px solid #302020}
 </style></head>
 <body>
 <div class="app">
@@ -313,10 +325,11 @@ function drawHome(){
  const waterRows=water?appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(water.categoria_id)&&String(b.mes_referencia).slice(0,7)===month;}):[];
  const fuelRows=appData.refuelings.filter(function(r){return String(r.data).slice(0,7)===month;});
  h+='<section class="month-summary"><div class="month-summary-head"><span>▥ &nbsp;Resumo do Mês</span><small>'+escapeHtml(monthLabel(month))+'</small></div>';
- h+=dashboardSummaryRow("⚡","Energia ("+(energy?escapeHtml(energy.nome):"Enel")+")",sum(energyRows,"consumo"),energy?energy.unidade:"kWh",sum(energyRows,"valor_fatura"));
- h+=dashboardSummaryRow("💧","Água ("+(water?escapeHtml(water.nome):"Cagece")+")",sum(waterRows,"consumo"),water?water.unidade:"m³",sum(waterRows,"valor_fatura"));
- h+=dashboardSummaryRow("⛽","Combustível (Moto)",sum(fuelRows,"litros"),"L",sum(fuelRows,"valor_total"));
- h+='</section>';
+ h+=dashboardSummaryRow("⚡","Energia ("+(energy?energy.nome:"Enel")+")",sum(energyRows,"consumo"),energy?energy.unidade:"kWh",sum(energyRows,"valor_fatura"),billingDaily(energyRows));
+ h+=dashboardSummaryRow("💧","Água ("+(water?water.nome:"Cagece")+")",sum(waterRows,"consumo"),water?water.unidade:"m³",sum(waterRows,"valor_fatura"),billingDaily(waterRows));
+ const fuelDays=new Date().getDate();
+ h+=dashboardSummaryRow("⛽","Combustível (Moto)",sum(fuelRows,"litros"),"L",sum(fuelRows,"valor_total"),{quantity:sum(fuelRows,"litros")/fuelDays,amount:sum(fuelRows,"valor_total")/fuelDays});
+ h+='<div class="summary-note">Médias por dia: energia e água pelo período das faturas; combustível pelos dias decorridos do mês (litros abastecidos).</div></section>';
  if(readLocalPref("feature_reports",true))h+='<div class="section-head"><h2>Seus registros</h2><button onclick="navigate(\'history\')">Ver relatórios</button></div>';
  const main=document.getElementById("main");
  main.innerHTML=h;
@@ -344,9 +357,14 @@ function dashboardEventCard(c){
  const last=rows[0],style=c.foto_url?' style="background-image:linear-gradient(180deg,rgba(0,0,0,.02),rgba(0,0,0,.84)),url(&quot;'+attr(c.foto_url)+'&quot;)"':'';
  return '<button class="service-card feature-card art-custom"'+style+' onclick="openCustomForm(&quot;'+attr(c.categoria_id)+'&quot;)"><span class="card-badge">'+escapeHtml(c.icone||"📊")+'</span><span class="feature-copy"><span class="service-name">'+escapeHtml(c.nome)+'</span><span class="service-meta">Consumo registrado</span><span class="card-detail">'+(last?money(last.valor):"Toque para registrar")+'</span></span></button>';
 }
-function dashboardSummaryRow(icon,label,quantity,unit,amount){
- return '<div class="month-summary-row"><span class="sum-icon">'+icon+'</span><span class="sum-label">'+label+'</span><span class="sum-value"><strong>'+num(quantity)+' '+escapeHtml(unit||"")+'</strong> &nbsp;|&nbsp; '+money(amount)+'</span></div>';
+function dashboardSummaryRow(icon,label,quantity,unit,amount,daily){
+ const avg=daily?'<span class="sum-daily">'+num(daily.quantity)+' '+escapeHtml(unit||"")+'/dia · '+money(daily.amount)+'/dia</span>':'<span class="sum-daily">Sem média diária</span>';
+ return '<div class="month-summary-row"><span class="sum-icon">'+icon+'</span><span class="sum-label">'+escapeHtml(label)+'</span><span class="sum-value"><strong>'+num(quantity)+' '+escapeHtml(unit||"")+'</strong> | '+money(amount)+avg+'</span></div>';
 }
+function dateOnly(v){return String(v||"").slice(0,10);}
+function dateBR(v){const s=dateOnly(v);return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.slice(8,10)+"/"+s.slice(5,7)+"/"+s.slice(0,4):s;}
+function billDays(b){const a=Date.parse(dateOnly(b.data_inicio)+"T00:00:00Z"),z=Date.parse(dateOnly(b.data_fim)+"T00:00:00Z");return isFinite(a)&&isFinite(z)&&z>=a?Math.round((z-a)/86400000)+1:0;}
+function billingDaily(rows){const valid=rows.filter(b=>billDays(b)>0);const days=valid.reduce((s,b)=>s+billDays(b),0);return days?{quantity:sum(valid,"consumo")/days,amount:sum(valid,"valor_fatura")/days}:null;}
 function monthLabel(month){
  const d=new Date(String(month)+"-01T12:00:00");
  const label=new Intl.DateTimeFormat("pt-BR",{month:"long",year:"numeric"}).format(d);
@@ -365,22 +383,62 @@ function drawVehicleDetail(id){const v=findVehicle(id);if(!v){navigate("home");r
 function drawHistory(){
  const e=[];
  appData.monthlyBills.forEach(b=>{
-  const c=findCategory(b.categoria_id);
-  e.push({date:String(b.data_fim||b.mes_referencia),title:(c?c.nome:"Conta")+" · "+b.mes_referencia,desc:num(b.consumo)+" "+(c?c.unidade:"")+" · média diária "+num(b.consumo_diario)+" · custo diário "+money(b.custo_diario),value:b.valor_fatura,type:"Conta mensal"});
+  const c=findCategory(b.categoria_id)||(appData.allCategories||[]).find(x=>String(x.categoria_id)===String(b.categoria_id));
+  const month=String(b.mes_referencia||"").slice(0,7);
+  e.push({kind:"bill",id:b.registro_id,date:String(b.data_fim||b.mes_referencia),title:(c?c.nome:"Conta")+" · "+(/^\d{4}-\d{2}$/.test(month)?monthLabel(month):month),desc:dateBR(b.data_inicio)+" a "+dateBR(b.data_fim)+" · "+num(b.consumo)+" "+(c?c.unidade:"")+" · média diária "+num(b.consumo_diario)+" · custo diário "+money(b.custo_diario),value:b.valor_fatura,type:"Conta mensal"});
  });
  appData.refuelings.forEach(r=>{
   const v=findVehicle(r.veiculo_id);
-  e.push({date:String(r.data),title:"Abastecimento · "+(v?v.nome:"Veículo"),desc:num(r.litros)+" L · "+money(r.preco_litro)+"/L",value:r.valor_total,type:"Combustível"});
+  e.push({kind:"fuel",id:r.abastecimento_id,date:String(r.data),title:"Abastecimento · "+(v?v.nome:"Veículo"),desc:dateBR(r.data)+" · "+num(r.litros)+" L · "+money(r.preco_litro)+"/L",value:r.valor_total,type:"Combustível"});
  });
  appData.customRecords.forEach(r=>{
-  const c=findCategory(r.categoria_id);
-  e.push({date:String(r.data),title:c?c.nome:"Outro registro",desc:num(r.quantidade)+" "+(r.unidade||""),value:r.valor,type:"Personalizado"});
+  const c=findCategory(r.categoria_id)||(appData.allCategories||[]).find(x=>String(x.categoria_id)===String(r.categoria_id));
+  e.push({kind:"custom",id:r.registro_id,date:String(r.data),title:c?c.nome:"Outro registro",desc:dateBR(r.data)+" · "+num(r.quantidade)+" "+(r.unidade||""),value:r.valor,type:"Personalizado"});
  });
  e.sort((a,b)=>b.date.localeCompare(a.date));
- let h='<div class="eyebrow">ACOMPANHAMENTO</div><h1 class="page-title">Relatórios</h1><div class="subline">Acompanhe seus lançamentos de consumo e despesas.</div><div style="height:15px"></div>';
- if(e.length){h+='<div class="list">';e.forEach(x=>h+='<div class="list-item"><div><div class="list-title">'+escapeHtml(x.title)+'</div><div class="list-sub">'+escapeHtml(x.date)+' · '+escapeHtml(x.desc)+'</div><div class="list-sub">'+x.type+'</div></div><div class="list-value">'+money(x.value)+'</div></div>');h+='</div>';}
- else h+='<div class="empty">Seus lançamentos aparecerão aqui quando cadastrar uma conta ou abastecimento.</div>';
- document.getElementById("main").innerHTML=h;
+ let h='<div class="eyebrow">ACOMPANHAMENTO</div><h1 class="page-title">Relatórios</h1><div class="subline">Acompanhe, edite ou exclua seus lançamentos.</div><div style="height:15px"></div>';
+ if(e.length){
+  h+='<div class="list">';
+  e.forEach(x=>{h+='<article class="list-item report-card"><div class="report-card-top"><div><div class="list-title">'+escapeHtml(x.title)+'</div><div class="list-sub">'+escapeHtml(x.desc)+'</div><div class="list-sub">'+escapeHtml(x.type)+'</div></div><div class="list-value">'+money(x.value)+'</div></div><div class="report-actions"><button type="button" class="btn secondary" data-record-action="edit" data-kind="'+attr(x.kind)+'" data-id="'+attr(x.id)+'">Editar</button><button type="button" class="btn report-delete" data-record-action="delete" data-kind="'+attr(x.kind)+'" data-id="'+attr(x.id)+'">Excluir</button></div></article>';});
+  h+='</div>';
+ }else h+='<div class="empty">Seus lançamentos aparecerão aqui quando cadastrar uma conta ou abastecimento.</div>';
+ const main=document.getElementById("main");main.innerHTML=h;
+ main.querySelectorAll("[data-record-action]").forEach(btn=>btn.addEventListener("click",()=>{
+  const kind=btn.dataset.kind,id=btn.dataset.id;
+  if(!appData.recordActions){showToast("Atualize a implantação do Apps Script para editar ou excluir.");return;}
+  if(btn.dataset.recordAction==="edit")openRecordEdit(kind,id);else openRecordDelete(kind,id);
+ }));
+}
+function getReportRecord(kind,id){
+ const map={bill:appData.monthlyBills,fuel:appData.refuelings,custom:appData.customRecords};
+ return (map[kind]||[]).find(r=>String(kind==="fuel"?r.abastecimento_id:r.registro_id)===String(id));
+}
+function recordField(name,label,type,value,extra){
+ return '<div class="field"><label>'+escapeHtml(label)+'</label><input name="'+name+'" type="'+type+'" value="'+attr(value)+'" '+(extra||"")+'></div>';
+}
+function openRecordEdit(kind,id){
+ const r=getReportRecord(kind,id);if(!r){showToast("Lançamento não encontrado. Atualize os relatórios.");return;}
+ let fields="";
+ if(kind==="bill"){
+  const c=findCategory(r.categoria_id)||(appData.allCategories||[]).find(x=>String(x.categoria_id)===String(r.categoria_id));
+  fields=recordField("month","Mês de referência","month",String(r.mes_referencia||"").slice(0,7),"required")+recordField("startDate","Início da leitura","date",dateOnly(r.data_inicio),"required")+recordField("endDate","Fim da leitura","date",dateOnly(r.data_fim),"required")+recordField("consumption","Consumo ("+(c?c.unidade:"unidade")+")","number",r.consumo,'min="0.001" step="any" required')+recordField("amount","Valor da fatura (R$)","number",r.valor_fatura,'min="0" step="0.01" required');
+ }else if(kind==="fuel"){
+  fields=recordField("date","Data do abastecimento","date",dateOnly(r.data),"required")+recordField("liters","Litros","number",r.litros,'min="0.001" step="any" required')+recordField("amount","Valor pago (R$)","number",r.valor_total,'min="0.01" step="0.01" required')+recordField("odometer","Quilometragem (opcional)","number",r.odometro_km,'min="0" step="1"');
+ }else{
+  fields=recordField("date","Data","date",dateOnly(r.data),"required")+recordField("quantity","Quantidade ("+(r.unidade||"unidade")+")","number",r.quantidade,'min="0.001" step="any" required')+recordField("amount","Valor (R$)","number",r.valor,'min="0" step="0.01" required');
+ }
+ showModal("Editar lançamento",'<form id="edit-record-form">'+fields+'<div class="field"><label>Observações</label><textarea name="notes">'+escapeHtml(r.observacoes||"")+'</textarea></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button type="submit" class="btn">Salvar alterações</button></div></form>');
+ document.getElementById("edit-record-form").addEventListener("submit",ev=>{
+  ev.preventDefault();const f=ev.target,p={};new FormData(f).forEach((value,key)=>{p[key]=value;});busy(f,true);
+  google.script.run.withSuccessHandler(()=>{closeModal();showToast("Lançamento atualizado.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).updateRecord(kind,id,p,sessionToken);
+ });
+}
+function openRecordDelete(kind,id){
+ const r=getReportRecord(kind,id);if(!r){showToast("Lançamento não encontrado.");return;}
+ const value=kind==="bill"?r.valor_fatura:kind==="fuel"?r.valor_total:r.valor;
+ showModal("Excluir lançamento?",'<p class="setting-desc">Lançamento de '+money(value)+'. A exclusão remove este registro da planilha e atualiza os totais. Esta ação não pode ser desfeita pelo aplicativo.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button type="button" id="confirm-delete-record" class="btn report-delete">Excluir lançamento</button></div>');
+ const button=document.getElementById("confirm-delete-record");
+ button.addEventListener("click",()=>{button.disabled=true;google.script.run.withSuccessHandler(()=>{closeModal();showToast("Lançamento excluído.");reloadData();}).withFailureHandler(e=>{button.disabled=false;showError(e);}).deleteRecord(kind,id,sessionToken);});
 }
 function drawSettings(){
  let h='<div class="settings-list">';
