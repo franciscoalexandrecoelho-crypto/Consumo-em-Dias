@@ -2,16 +2,45 @@ plugins {
     id "com.android.application"
 }
 
+def ciRunNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+def signingPath = System.getenv("ANDROID_KEYSTORE_PATH")
+def signingPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+
+if (!signingPath || !signingPassword) {
+    throw new GradleException("A assinatura permanente não está configurada. Configure os segredos ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_PASSWORD no GitHub Actions.")
+}
+
 android {
     namespace "com.consumoemdias.app"
     compileSdk 35
+
+    signingConfigs {
+        permanent {
+            storeFile file(signingPath)
+            storeType "PKCS12"
+            storePassword signingPassword
+            keyAlias "meuconsumo"
+            keyPassword signingPassword
+        }
+    }
 
     defaultConfig {
         applicationId "com.consumoemdias.app"
         minSdk 23
         targetSdk 35
-        versionCode 6
-        versionName "1.4.1"
+        // Sempre maior que as versões de teste anteriores; o GitHub incrementa a cada execução.
+        versionCode 1000 + ciRunNumber
+        versionName "1.4.2"
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.permanent
+        }
+        release {
+            signingConfig signingConfigs.permanent
+            minifyEnabled false
+        }
     }
 }
 
