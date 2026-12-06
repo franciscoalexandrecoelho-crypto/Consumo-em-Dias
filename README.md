@@ -82,3 +82,13 @@ O aplicativo mantém o mesmo identificador Android (`com.consumoemdias.app`) e u
 **Migração única:** as versões de teste 1.4.0 e 1.4.1 foram assinadas com chaves temporárias geradas nos ambientes descartáveis do GitHub Actions. O Android não permite substituir a assinatura durante uma atualização. Portanto, se uma dessas versões estiver instalada, será necessário desinstalar uma última vez e instalar a primeira versão assinada permanentemente. Os registros que já estão no Google Planilhas continuarão preservados; a biometria deste aparelho precisará ser cadastrada novamente. Depois dessa migração, não será necessário desinstalar para atualizar.
 
 A chave permanente não pode ser perdida nem substituída. Nunca gere outra chave para esse mesmo aplicativo.
+
+
+## Cadastro e acesso ao aplicativo
+
+- No primeiro acesso, o MeuConsumo exige a criação de um login (nome de usuário ou e-mail) e uma senha com pelo menos 6 caracteres.
+- Nas próximas aberturas, o usuário precisa informar login e senha para criar uma sessão.
+- A impressão digital permanece como alternativa opcional depois de ativada pelo usuário.
+- Instalações antigas que já tinham uma senha e ainda não tinham login precisam informar a senha atual durante o cadastro inicial do login.
+- O login é salvo nas propriedades privadas do Apps Script; a senha é armazenada somente como hash com salt.
+- O cadastro inicial não cria uma conta separada por pessoa: este projeto mantém uma conta de acesso do aplicativo.
