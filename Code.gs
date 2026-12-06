@@ -232,6 +232,28 @@ function saveCustomRecord(payload) {
 }
 
 /** Salva preferências simples, como o tema claro/escuro. */
+/** Atualiza a foto de uma aba/categoria existente. Aceita somente URL HTTPS. */
+function updateCategoryPhoto(categoryId, photoUrl) {
+  categoryId = requiredText_(categoryId, "Categoria");
+  photoUrl = String(photoUrl || "").trim();
+
+  if (photoUrl && !/^https:\/\/\S+$/i.test(photoUrl)) {
+    throw new Error("A foto precisa estar em um endereço HTTPS válido.");
+  }
+
+  const sheet = getSheet_("Categorias");
+  const rows = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) === categoryId) {
+      sheet.getRange(i + 1, 6).setValue(photoUrl);
+      return { success: true, categoryId: categoryId, photoUrl: photoUrl };
+    }
+  }
+
+  throw new Error("Categoria não encontrada.");
+}
+
 function saveSetting(key, value) {
   key = requiredText_(key, "Configuração");
   if (["tema"].indexOf(key) === -1) throw new Error("Configuração não permitida.");
