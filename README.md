@@ -1,4 +1,4 @@
-# Consumo em Dias
+# MeuConsumo
 
 Aplicativo responsivo para acompanhar contas mensais, consumo diário, categorias personalizadas e abastecimento de veículos.
 
@@ -32,7 +32,7 @@ Abas: Configuracoes, Categorias, ContasMensais, Veiculos, Abastecimentos, Regist
 7. Em **Implantar > Gerenciar implantações**, edite a implantação existente, escolha **Nova versão** e clique em **Implantar**.
 8. Mantenha o acesso restrito à sua conta Google.
 
-## Recursos da versão 1.2.0
+## Recursos da versão 1.3.0
 
 - Abas mensais iniciais para Enel (kWh) e Cagece (m³).
 - Cálculo de consumo médio diário, custo diário e custo por unidade.
@@ -46,6 +46,9 @@ Abas: Configuracoes, Categorias, ContasMensais, Veiculos, Abastecimentos, Regist
 - Criação e alteração de senha do aplicativo, com hash e salt armazenados nas propriedades privadas do Apps Script.
 - Bloqueio e desbloqueio do aplicativo por senha.
 - Verificação de atualização da interface pelo GitHub.
+- Painel MeuConsumo com tema preto/vermelho, cartões de energia, água e combustível e resumo mensal.
+- Navegação inferior com Início, Relatórios, Nova Aba e Configurações.
+- Configurações reorganizadas em Perfil, Segurança, Tema, Gerenciar Abas, Funções, Notificações, Backup e Sobre.
 
 ## Atualizações
 
