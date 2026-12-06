@@ -25,7 +25,7 @@ function doGet() {
     return HtmlService.createHtmlOutput(
       '<main style="font-family:Arial;padding:24px;max-width:600px;margin:auto">' +
       '<h2>Consumo em Dias</h2><p>Não foi possível carregar a interface.</p>' +
-      '<p>Confira a propriedade GITHUB_TOKEN nas configurações do Apps Script e tente novamente.</p>' +
+      '<p>Confira se o repositório GitHub está público ou se a propriedade GITHUB_TOKEN foi cadastrada corretamente nas configurações do Apps Script.</p>' +
       '<small>' + escapeHtml_(message) + '</small></main>'
     ).setTitle("Configuração do Consumo em Dias");
   }
