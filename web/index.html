@@ -220,6 +220,14 @@ function refreshLoginBiometricButton(){
  const area=document.getElementById("login-biometric");
  if(area)area.innerHTML=bioNative&&bioNative.isEnabled()?'<div class="footnote" style="text-align:center;margin:13px 0 8px">OU</div><button type="button" class="btn secondary" onclick="unlockWithBiometric()">Entrar com digital</button>':"";
 }
+function renderAccountRegistration(){
+ const legacy=!!securityStatus.passwordConfigured;
+ const description=legacy
+  ?"Para concluir a proteção, escolha seu login e informe a mesma senha que você já usava no aplicativo."
+  :"Este é seu primeiro acesso. Cadastre um login e uma senha para proteger seus consumos e registros.";
+ document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">MEUCONSUMO</div><h1>Criar sua conta</h1><p>'+description+'</p><form onsubmit="submitAccountRegistration(event)"><div class="field"><label>Login (usuário ou e-mail)</label><input name="login" type="text" autocomplete="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9][A-Za-z0-9._@+-]{2,49}" placeholder="Ex.: alexandre ou seu@email.com" required autofocus></div><div class="field"><label>Senha (mínimo 6 caracteres)</label><input name="password" type="password" autocomplete="new-password" minlength="6" required></div><div class="field"><label>Confirmar senha</label><input name="confirmPassword" type="password" autocomplete="new-password" minlength="6" required></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Cadastrar e entrar</button></form><p class="footnote">Guarde seu login e sua senha. Você precisará deles sempre que entrar no aplicativo.</p></section></div>';
+ const input=document.querySelector('#auth-root input[name="login"]');if(input)input.focus();
+}
 function submitAccountRegistration(ev){
  ev.preventDefault();const f=ev.target;const error=document.getElementById("auth-error");
  if(f.password.value!==f.confirmPassword.value){error.textContent="As senhas não são iguais.";return;}
