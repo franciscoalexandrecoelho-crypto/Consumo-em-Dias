@@ -38,7 +38,7 @@ Abas esperadas: Configuracoes, Categorias, ContasMensais, Veiculos, Abasteciment
 
 A interface em `web/index.html` é carregada do GitHub. Ao publicar uma nova interface, atualize também o campo `version` de `version.json`. O botão de atualização do aplicativo compara a versão e recarrega a interface.
 
-Alterações no backend `Code.gs) exigem atualizar o código do projeto Apps Script e publicar uma nova versão da implantação. A atualização automática inicial cobre a interface; não instala automaticamente código servidor novo no Apps Script.
+Alterações no backend `Code.gs` exigem atualizar o código do projeto Apps Script e publicar uma nova versão da implantação. A atualização automática inicial cobre a interface; não instala automaticamente código servidor novo no Apps Script.
 
 ## Recursos da versão 1.0.0
 
