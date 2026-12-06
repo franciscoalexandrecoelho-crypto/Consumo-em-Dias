@@ -1,5 +1,5 @@
 const APP_CONFIG = {
-  SPREADSHEET_ID: "1qShBK4MJUc-b_ZfS0o92GLbi7oFWY9RjAumkDXSFQNU",
+  SPREADSHEET_ID: "1qSC6rOXLJWxbkq4ntKxjRgQHcQk0SAbuDOQVHni9vIg",
   GITHUB_OWNER: "franciscoalexandrecoelho-crypto",
   GITHUB_REPO: "Consumo-em-Dias",
   GITHUB_BRANCH: "main",
