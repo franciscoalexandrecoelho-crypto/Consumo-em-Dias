@@ -1,6 +1,6 @@
 {
   "appName": "Consumo em Dias",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "releaseDate": "2026-12-06",
-  "notes": "Painel de contas mensais com consumo e custo diário, categorias personalizadas, fotos por aba, veículos e abastecimentos, tema claro/escuro e verificação de atualizações."
+  "notes": "Painel de consumo mensal, categorias personalizadas com ativar/desativar, fotos por aba, veículos e abastecimentos, histórico, tema claro/escuro, senha de acesso e verificação de atualizações pelo GitHub."
 }
