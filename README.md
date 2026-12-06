@@ -26,9 +26,9 @@ Abas esperadas: Configuracoes, Categorias, ContasMensais, Veiculos, Abasteciment
 1. Abra https://script.google.com/home e crie um projeto chamado **Consumo em Dias**.
 2. No arquivo `Code.gs`, substitua o conteúdo pelo arquivo `Code.gs` deste repositório.
 3. Em **Configurações do projeto**, habilite a exibição do arquivo de manifesto `appsscript.json), se necessário, e substitua seu conteúdo pelo manifesto deste repositório.
-4. Em **Configurações do projeto > Propriedades do script**, crie a propriedade `GITHUB_TOKEN`.
-5. O valor de `GITHUB_TOKEN` deve ser um token pessoal de acesso fino do GitHub com acesso somente ao repositório `Consumo-em-Dias` e permissão **Contents: Read-only**.
-6. Não cole o token no código, no HTML, na planilha ou em conversas. Ele deve ficar somente nas Propriedades do script.
+4. O repositório está público neste momento, então o aplicativo consegue ler os arquivos sem token.
+5. Se você mudar o repositório para privado, crie nas **Propriedades do script** a propriedade `GITHUB_TOKEN`, usando um token pessoal de acesso fino com acesso somente ao repositório `Consumo-em-Dias` e permissão **Contents: Read-only**.
+6. Nunca coloque um token no código, no HTML, na planilha ou em conversas. Ele deve ficar somente nas Propriedades do script.
 7. Salve e execute `setupDatabase` uma vez, autorizando o acesso à planilha.
 8. Execute `testConnection` para conferir Apps Script, Planilhas e GitHub.
 9. Implante como **Aplicativo da web**, executar como sua conta e acesso **Somente eu**.
