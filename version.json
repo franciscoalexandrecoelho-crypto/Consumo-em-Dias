@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "releaseDate": "2026-12-06",
-  "notes": "Central de veículos com abas individuais; edição, exclusão e restauração de todas as abas de consumo, incluindo Enel, Cagece e central de veículos, preservando histórico."
+  "notes": "Correção da tela preta: interface compactada e cache opcional com tratamento de falhas."
 }
