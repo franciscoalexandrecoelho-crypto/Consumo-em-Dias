@@ -171,15 +171,39 @@ function normalizeAppData(d){
 }
 let nativeBioStatus={available:false,enabled:false,canEnroll:false,message:"Verificando leitor de digital..."};
 const bioChannel=window.MeuConsumoChannel||null;
-const bioNative=bioChannel?{
+// Compatibilidade com o APK 1.4.0, que expõe a ponte nativa MeuConsumoNative.
+// Nas versões mais novas é usada a ponte segura WebMessageListener.
+const legacyBio=window.MeuConsumoNative||null;
+function refreshBiometricUiIfNeeded(){
+ const title=document.querySelector("#modal-root .modal-head h3");
+ if(title&&title.textContent==="Segurança")openSecurityPanel(false);
+ else if(document.querySelector("#auth-root .auth-screen"))refreshLoginBiometricButton();
+}
+const bioNative=(bioChannel||legacyBio)?{
  isAvailable:()=>nativeBioStatus.available,
  isEnabled:()=>nativeBioStatus.enabled,
  availabilityMessage:()=>nativeBioStatus.message,
- enableBiometric:()=>bioChannel.postMessage("enable"),
- authenticateBiometric:()=>bioChannel.postMessage("authenticate"),
- clearBiometric:()=>bioChannel.postMessage("clear"),
- openEnrollment:()=>bioChannel.postMessage("enroll"),
- refresh:()=>bioChannel.postMessage("status")
+ enableBiometric:()=>{if(bioChannel)bioChannel.postMessage("enable");else legacyBio.enableBiometric();},
+ authenticateBiometric:()=>{if(bioChannel)bioChannel.postMessage("authenticate");else legacyBio.authenticateBiometric();},
+ clearBiometric:()=>{if(bioChannel)bioChannel.postMessage("clear");else legacyBio.clearBiometric();},
+ openEnrollment:()=>{
+  if(bioChannel)bioChannel.postMessage("enroll");
+  else showToast("Abra as Configurações do Android > Segurança > Impressão digital e cadastre sua digital.");
+ },
+ refresh:()=>{
+  if(bioChannel){bioChannel.postMessage("status");return;}
+  if(legacyBio){
+   try{
+    const message=String(legacyBio.availabilityMessage()||"");
+    const next={available:!!legacyBio.isAvailable(),enabled:!!legacyBio.isEnabled(),canEnroll:/nenhuma digital|nenhuma biometria/i.test(message),message:message||"Leitor de digital indisponível."};
+    const changed=JSON.stringify(nativeBioStatus)!==JSON.stringify(next);
+    nativeBioStatus=next;
+    if(changed)refreshBiometricUiIfNeeded();
+   }catch(e){
+    nativeBioStatus={available:false,enabled:false,canEnroll:false,message:"Não foi possível consultar o leitor de digital deste aparelho."};
+   }
+  }
+ }
 }:null;
 if(bioChannel){
  bioChannel.onmessage=function(e){
@@ -187,15 +211,13 @@ if(bioChannel){
   if(m.type==="status"){
    const changed=JSON.stringify(nativeBioStatus)!==JSON.stringify(m.value);
    nativeBioStatus=m.value;
-   if(changed){
-    const title=document.querySelector("#modal-root .modal-head h3");
-    if(title&&title.textContent==="Segurança")openSecurityPanel(false);
-    else if(document.querySelector("#auth-root .auth-screen"))refreshLoginBiometricButton();
-   }
+   if(changed)refreshBiometricUiIfNeeded();
   }else if(m.type==="onNativeBiometricSecretCreated"){nativeBioStatus.enabled=true;onNativeBiometricSecretCreated(m.value);}
   else if(m.type==="onNativeBiometricSecret"){onNativeBiometricSecret(m.value);}
   else if(m.type==="onNativeBiometricError"){onNativeBiometricError(m.value);bioNative.refresh();}
  };
+}
+if(bioNative){
  bioNative.refresh();
  window.addEventListener("focus",()=>bioNative.refresh());
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)bioNative.refresh();});
@@ -270,7 +292,7 @@ function drawHome(){
  const month=currentMonth();
  const monthly=appData.categories.filter(c=>String(c.tipo_registro)==="mensal");
  const events=appData.categories.filter(c=>String(c.tipo_registro)!=="mensal");
- const ordered=monthly.filter(c=>isFixedCategory(c.categoria_id)).sort((a,b)=>FIXED_CATEGORIES.findIndex(x=>x.categoria_id===a.categoria_id)-FIXED_CATEGORIES.findIndex(x=>x.categoria_id===b.categoria_id));
+ const ordered=FIXED_CATEGORIES.map(base=>appData.categories.find(c=>String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||base);
  let h='<div class="grid dashboard-grid">';
  ordered.forEach(c=>{h+=dashboardMonthlyCard(c,month);});
  h+=dashboardVehicleCard(appData.vehicles[0],month);

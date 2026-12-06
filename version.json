@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "releaseDate": "2026-12-06",
-  "notes": "Cadastro obrigatório de login e senha no primeiro acesso; autenticação por login e senha nas próximas entradas; biometria opcional mantida."
+  "notes": "Correção da autenticação biométrica compatível com APK 1.4.0 e versões novas; abas fixas Enel, Cagece e Veículos sempre exibidas; atualização da interface sem cache antigo."
 }

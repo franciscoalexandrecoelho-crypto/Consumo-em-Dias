@@ -13,8 +13,8 @@ const APP_CONFIG = {
  */
 function doGet() {
   try {
-    const version = getRemoteVersion_();
-    const html = readGithubFile_(APP_CONFIG.HTML_PATH, false)
+    const version = getRemoteVersion_(true);
+    const html = readGithubFile_(APP_CONFIG.HTML_PATH, true)
       .replace(/__APP_VERSION__/g, version);
 
     return HtmlService.createHtmlOutput(html)
@@ -78,11 +78,33 @@ function getInitialData(sessionToken) {
   requireAppSession_(sessionToken);
   ensureDefaultCategories_();
   const allCategories = readObjects_("Categorias");
+  const fixedDefaults = [
+    {categoria_id:"enel",nome:"Enel",tipo_registro:"mensal",unidade:"kWh",icone:"⚡",foto_url:"",ativo:true},
+    {categoria_id:"cagece",nome:"Cagece",tipo_registro:"mensal",unidade:"m³",icone:"💧",foto_url:"",ativo:true}
+  ];
+  const fixedCategories = fixedDefaults.map(function(base) {
+    const existing = allCategories.find(function(row) {
+      return row && String(row.categoria_id || "").trim().toLowerCase() === base.categoria_id;
+    }) || {};
+    return Object.assign({}, base, existing, {
+      categoria_id: base.categoria_id,
+      nome: existing.nome || base.nome,
+      tipo_registro: "mensal",
+      unidade: base.unidade,
+      ativo: true
+    });
+  });
+  const customCategories = allCategories.filter(function(row) {
+    return row && !fixedDefaults.some(function(base) {
+      return String(row.categoria_id || "").trim().toLowerCase() === base.categoria_id;
+    });
+  });
+  const activeCustomCategories = customCategories.filter(function(row) {
+    return String(row.ativo).toUpperCase() !== "FALSE";
+  });
   return {
-    categories: allCategories.filter(function(row) {
-      return String(row.ativo).toUpperCase() !== "FALSE";
-    }),
-    allCategories: allCategories,
+    categories: fixedCategories.concat(activeCustomCategories),
+    allCategories: fixedCategories.concat(customCategories),
     monthlyBills: readObjects_("ContasMensais"),
     vehicles: readObjects_("Veiculos").filter(function(row) {
       return String(row.ativo).toUpperCase() !== "FALSE";
