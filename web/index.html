@@ -388,7 +388,10 @@ function openSecurityPanel(){
  const serverEnabled=!!securityStatus.biometricConfigured;
  let bioDescription="";
  let bioAction="";
- if(!window.MeuConsumoNative){
+ if(!configured){
+  bioDescription="Crie uma senha do aplicativo antes de ativar a impressão digital.";
+  bioAction='<button class="btn secondary" onclick="closeModal();openPasswordModal()">Criar senha</button>';
+ }else if(!window.MeuConsumoNative){
   bioDescription="A digital está disponível na versão Android instalada no celular.";
  }else if(!nativeAvailable){
   bioDescription=window.MeuConsumoNative.availabilityMessage();
@@ -402,6 +405,7 @@ function openSecurityPanel(){
  showModal("Segurança",'<div class="setting-row"><div><div class="setting-title">Senha do aplicativo</div><div class="setting-desc">'+(configured?"Sua senha está configurada.":"Crie uma senha para proteger o acesso.")+'</div></div><button class="btn secondary" onclick="closeModal();openPasswordModal()">'+(configured?"Alterar":"Criar")+'</button></div><div class="setting-row"><div style="flex:1"><div class="setting-title">Impressão digital</div><div class="setting-desc">'+bioDescription+'</div></div>'+(bioAction||'<span class="pill">Android</span>')+'</div>'+(configured?'<div class="form-actions"><button class="btn secondary" onclick="closeModal();lockApp()">Bloquear aplicativo</button></div>':"")+'<p class="footnote">A impressão digital é confirmada pelo Android. O MeuConsumo não recebe nem armazena sua impressão digital.</p>');
 }
 function enableBiometricLogin(){
+ if(!securityStatus.passwordConfigured){showToast("Crie uma senha do aplicativo antes de ativar a digital.");openPasswordModal();return;}
  if(!window.MeuConsumoNative){showToast("Instale a versão Android do MeuConsumo para cadastrar a digital.");return;}
  if(!sessionToken){showToast("Entre com sua senha antes de ativar a digital.");return;}
  if(!window.MeuConsumoNative.isAvailable()){showToast(window.MeuConsumoNative.availabilityMessage());return;}

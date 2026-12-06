@@ -252,6 +252,9 @@ function getSecurityStatus() {
 /** Registra o segredo exclusivo deste aparelho após a autenticação biométrica nativa. */
 function registerBiometricDevice(deviceSecret, sessionToken) {
   requireAppSession_(sessionToken);
+  if (!PropertiesService.getUserProperties().getProperty("APP_PASSWORD_HASH")) {
+    throw new Error("Crie uma senha do aplicativo antes de ativar a impressão digital.");
+  }
   const hash = hashBiometricSecret_(deviceSecret);
   PropertiesService.getUserProperties().setProperty("APP_BIOMETRIC_HASH", hash);
   return { success: true };
