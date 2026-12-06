@@ -203,9 +203,9 @@ if(bioChannel){
 }
 function startApp(){
  google.script.run.withSuccessHandler(function(status){
-  securityStatus=status||{passwordConfigured:false};
-  if(securityStatus.passwordConfigured){renderLogin();return;}
-  google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||"";loadAppData();}).withFailureHandler(showError).openAppSession();
+  securityStatus=status||{passwordConfigured:false,accountConfigured:false};
+  if(securityStatus.accountConfigured){renderLogin();return;}
+  renderAccountRegistration();
  }).withFailureHandler(showError).getSecurityStatus();
 }
 function loadAppData(){
@@ -220,15 +220,25 @@ function refreshLoginBiometricButton(){
  const area=document.getElementById("login-biometric");
  if(area)area.innerHTML=bioNative&&bioNative.isEnabled()?'<div class="footnote" style="text-align:center;margin:13px 0 8px">OU</div><button type="button" class="btn secondary" onclick="unlockWithBiometric()">Entrar com digital</button>':"";
 }
+function submitAccountRegistration(ev){
+ ev.preventDefault();const f=ev.target;const error=document.getElementById("auth-error");
+ if(f.password.value!==f.confirmPassword.value){error.textContent="As senhas não são iguais.";return;}
+ const button=f.querySelector('button[type="submit"]');button.disabled=true;error.textContent="Criando sua conta...";
+ google.script.run.withSuccessHandler(function(r){
+  sessionToken=r.sessionToken||"";
+  securityStatus.passwordConfigured=true;securityStatus.loginConfigured=true;securityStatus.accountConfigured=true;securityStatus.loginName=r.loginName||f.login.value.trim().toLowerCase();
+  loadAppData();
+ }).withFailureHandler(function(e){button.disabled=false;error.textContent=e&&e.message?e.message:String(e);f.password.value="";f.confirmPassword.value="";f.password.focus();}).setupAppAccount(f.login.value,f.password.value);
+}
 function renderLogin(){
  const nativeEnabled=!!(bioNative&&bioNative.isEnabled());
  const biometricButton=nativeEnabled?'<div class="footnote" style="text-align:center;margin:13px 0 8px">OU</div><button type="button" class="btn secondary" onclick="unlockWithBiometric()">Entrar com digital</button>':"";
- document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">MEUCONSUMO</div><h1>Aplicativo bloqueado</h1><p>Digite sua senha ou use a impressão digital cadastrada neste aparelho.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Senha do aplicativo</label><input name="password" type="password" autocomplete="current-password" minlength="6" required autofocus></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Desbloquear</button></form><div id="login-biometric">'+biometricButton+'</div></section></div>';
- const input=document.querySelector('#auth-root input[name="password"]');if(input)input.focus();
+ document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">MEUCONSUMO</div><h1>Bem-vindo de volta</h1><p>Entre com seu login e sua senha para acessar o aplicativo.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Login (usuário ou e-mail)</label><input name="login" type="text" autocomplete="username" required autofocus></div><div class="field"><label>Senha</label><input name="password" type="password" autocomplete="current-password" minlength="6" required></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Entrar</button></form><div id="login-biometric">'+biometricButton+'</div></section></div>';
+ const input=document.querySelector('#auth-root input[name="login"]');if(input)input.focus();
 }
 function submitLogin(ev){
- ev.preventDefault();const f=ev.target;const error=document.getElementById("auth-error");const button=f.querySelector("button");button.disabled=true;error.textContent="Verificando...";
- google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||"";loadAppData();}).withFailureHandler(function(e){button.disabled=false;error.textContent=e&&e.message?e.message:String(e);f.password.value="";f.password.focus();}).loginAppPassword(f.password.value);
+ ev.preventDefault();const f=ev.target;const error=document.getElementById("auth-error");const button=f.querySelector('button[type="submit"]');button.disabled=true;error.textContent="Verificando...";
+ google.script.run.withSuccessHandler(function(r){sessionToken=r.sessionToken||"";loadAppData();}).withFailureHandler(function(e){button.disabled=false;error.textContent=e&&e.message?e.message:String(e);f.password.value="";f.password.focus();}).loginAppAccount(f.login.value,f.password.value);
 }
 function render(){renderTopbar();setNav();if(currentView==="home")drawHome();else if(currentView==="history")drawHistory();else if(currentView==="settings")drawSettings();else if(currentView==="manage")drawManage();else if(currentView==="vehicle")drawVehicleDetail(currentVehicleId);}
 function renderTopbar(){
@@ -439,8 +449,8 @@ function openSecurityPanel(refresh=true){
  let bioDescription="";
  let bioAction="";
  if(!configured){
-  bioDescription="Crie uma senha do aplicativo antes de ativar a impressão digital.";
-  bioAction='<button class="btn" onclick="closeModal();openPasswordModal()">Cadastrar digital</button>';
+  bioDescription="Cadastre login e senha antes de ativar a impressão digital.";
+  bioAction='<span class="pill">Primeiro acesso</span>';
  }else if(!bioNative){
   bioDescription="Instale o APK 1.4.1 ou superior para usar a digital.";
  }else if(typeof securityStatus.biometricConfigured==="undefined"){
@@ -455,7 +465,7 @@ function openSecurityPanel(refresh=true){
   bioDescription="Ative a impressão digital já cadastrada nas configurações de segurança do celular.";
   bioAction='<button class="btn" onclick="enableBiometricLogin()">Cadastrar digital</button>';
  }
- showModal("Segurança",'<div class="setting-row"><div><div class="setting-title">Senha do aplicativo</div><div class="setting-desc">'+(configured?"Sua senha está configurada.":"Crie uma senha para proteger o acesso.")+'</div></div><button class="btn secondary" onclick="closeModal();openPasswordModal()">'+(configured?"Alterar":"Criar")+'</button></div><div class="setting-row"><div style="flex:1"><div class="setting-title">Impressão digital</div><div class="setting-desc">'+bioDescription+'</div></div>'+(bioAction||'<span class="pill">Android</span>')+'</div>'+(configured?'<div class="form-actions"><button class="btn secondary" onclick="closeModal();lockApp()">Bloquear aplicativo</button></div>':"")+'<p class="footnote">A impressão digital é confirmada pelo Android. O MeuConsumo não recebe nem armazena sua impressão digital.</p>');
+ showModal("Segurança",'<div class="setting-row"><div><div class="setting-title">Login do aplicativo</div><div class="setting-desc">'+escapeHtml(securityStatus.loginName||"Não cadastrado")+'</div></div><span class="pill">Cadastrado</span></div><div class="setting-row"><div><div class="setting-title">Senha do aplicativo</div><div class="setting-desc">'+(configured?"Sua senha está configurada.":"Crie uma senha para proteger o acesso.")+'</div></div><button class="btn secondary" onclick="closeModal();openPasswordModal()">'+(configured?"Alterar":"Criar")+'</button></div><div class="setting-row"><div style="flex:1"><div class="setting-title">Impressão digital</div><div class="setting-desc">'+bioDescription+'</div></div>'+(bioAction||'<span class="pill">Android</span>')+'</div>'+(configured?'<div class="form-actions"><button class="btn secondary" onclick="closeModal();lockApp()">Bloquear aplicativo</button></div>':"")+'<p class="footnote">A impressão digital é confirmada pelo Android. O MeuConsumo não recebe nem armazena sua impressão digital.</p>');
 }
 function enableBiometricLogin(){
  if(!securityStatus.passwordConfigured){showToast("Crie uma senha do aplicativo antes de ativar a digital.");openPasswordModal();return;}
