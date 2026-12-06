@@ -243,13 +243,16 @@ function saveCustomRecord(payload, sessionToken) {
 /** Estado da proteção por senha. Não expõe senha, hash nem salt ao navegador. */
 function getSecurityStatus() {
   const props = PropertiesService.getUserProperties();
+  const passwordConfigured = !!props.getProperty("APP_PASSWORD_HASH");
+  const loginName = props.getProperty("APP_LOGIN_NAME") || "";
   return {
-    passwordConfigured: !!props.getProperty("APP_PASSWORD_HASH"),
+    passwordConfigured: passwordConfigured,
+    loginConfigured: !!loginName,
+    accountConfigured: !!loginName && passwordConfigured,
+    loginName: loginName,
     biometricConfigured: !!props.getProperty("APP_BIOMETRIC_HASH")
   };
 }
-
-/** Registra o segredo exclusivo deste aparelho após a autenticação biométrica nativa. */
 function registerBiometricDevice(deviceSecret, sessionToken) {
   requireAppSession_(sessionToken);
   if (!PropertiesService.getUserProperties().getProperty("APP_PASSWORD_HASH")) {
@@ -263,16 +266,16 @@ function registerBiometricDevice(deviceSecret, sessionToken) {
 /** Autentica um aparelho que já foi autorizado pelo usuário. */
 function loginAppWithBiometric(deviceSecret) {
   const props = PropertiesService.getUserProperties();
-  if (!props.getProperty("APP_PASSWORD_HASH")) throw new Error("Configure uma senha antes de usar a digital.");
+  if (!props.getProperty("APP_LOGIN_NAME") || !props.getProperty("APP_PASSWORD_HASH")) {
+    throw new Error("Cadastre seu login e senha antes de usar a digital.");
+  }
   const storedHash = props.getProperty("APP_BIOMETRIC_HASH");
   const suppliedHash = hashBiometricSecret_(deviceSecret);
   if (!storedHash || storedHash !== suppliedHash) {
-    throw new Error("A digital não está autorizada para este aparelho. Entre com sua senha.");
+    throw new Error("A digital não está autorizada para este aparelho. Entre com seu login e senha.");
   }
   return { success: true, sessionToken: createAppSession_() };
 }
-
-/** Remove a autorização biométrica do aparelho e do Apps Script. */
 function disableBiometricDevice(sessionToken) {
   requireAppSession_(sessionToken);
   PropertiesService.getUserProperties().deleteProperty("APP_BIOMETRIC_HASH");
@@ -295,38 +298,66 @@ function hashBiometricSecret_(secret) {
 
 /** Abre uma sessão sem senha somente enquanto o usuário ainda não configurou uma. */
 function openAppSession() {
-  const props = PropertiesService.getUserProperties();
-  if (props.getProperty("APP_PASSWORD_HASH")) {
-    throw new Error("Este aplicativo está protegido. Informe sua senha.");
+  throw new Error("Crie seu login e senha para acessar o MeuConsumo.");
+}
+function normalizeAppLogin_(login) {
+  login = String(login || "").trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._@+-]{2,49}$/.test(login)) {
+    throw new Error("O login deve ter de 3 a 50 caracteres, sem espaços. Use letras, números, ponto, hífen ou underline.");
   }
-  return { success: true, sessionToken: createAppSession_() };
+  return login;
 }
 
-/** Cria a primeira senha do aplicativo. Mínimo de seis caracteres. */
-function setupAppPassword(password) {
-  const props = PropertiesService.getUserProperties();
-  if (props.getProperty("APP_PASSWORD_HASH")) {
-    throw new Error("Já existe uma senha. Use a opção Alterar senha.");
-  }
+/** Cadastro inicial do login e senha do aplicativo. */
+function setupAppAccount(login, password) {
+  login = normalizeAppLogin_(login);
   password = String(password || "");
   if (password.length < 6) throw new Error("A senha deve ter pelo menos 6 caracteres.");
 
-  const salt = Utilities.getUuid() + Utilities.getUuid();
-  props.setProperty("APP_PASSWORD_SALT", salt);
-  props.setProperty("APP_PASSWORD_HASH", hashAppPassword_(password, salt));
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const props = PropertiesService.getUserProperties();
+    if (props.getProperty("APP_LOGIN_NAME")) {
+      throw new Error("Já existe um login cadastrado. Entre com seu login e senha.");
+    }
 
-  return { success: true, sessionToken: createAppSession_() };
+    // Mantém a senha já existente em instalações antigas que ainda não tinham login.
+    const oldHash = props.getProperty("APP_PASSWORD_HASH");
+    if (oldHash && !verifyAppPassword_(password)) {
+      throw new Error("Para concluir o cadastro, informe a senha que você já usava no aplicativo.");
+    }
+    if (!oldHash) {
+      const salt = Utilities.getUuid() + Utilities.getUuid();
+      props.setProperty("APP_PASSWORD_SALT", salt);
+      props.setProperty("APP_PASSWORD_HASH", hashAppPassword_(password, salt));
+    }
+
+    props.setProperty("APP_LOGIN_NAME", login);
+    return { success: true, loginName: login, sessionToken: createAppSession_() };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
-/** Autentica a senha e cria uma sessão temporária. */
-function loginAppPassword(password) {
-  if (!verifyAppPassword_(String(password || ""))) {
-    throw new Error("Senha incorreta. Tente novamente.");
+/** Autentica login e senha e cria uma sessão temporária. */
+function loginAppAccount(login, password) {
+  const props = PropertiesService.getUserProperties();
+  const savedLogin = props.getProperty("APP_LOGIN_NAME");
+  if (!savedLogin) throw new Error("Ainda não existe uma conta. Cadastre seu login e senha.");
+  let suppliedLogin = "";
+  try { suppliedLogin = normalizeAppLogin_(login); } catch (e) { suppliedLogin = ""; }
+  if (suppliedLogin !== savedLogin || !verifyAppPassword_(String(password || ""))) {
+    throw new Error("Login ou senha incorretos. Tente novamente.");
   }
   return { success: true, sessionToken: createAppSession_() };
 }
-
-/** Altera a senha após confirmar a senha atual. */
+function setupAppPassword() {
+  throw new Error("Cadastre seu login e sua senha na tela inicial.");
+}
+function loginAppPassword() {
+  throw new Error("Informe seu login e sua senha.");
+}
 function changeAppPassword(currentPassword, newPassword, sessionToken) {
   requireAppSession_(sessionToken);
   if (!verifyAppPassword_(String(currentPassword || ""))) {
