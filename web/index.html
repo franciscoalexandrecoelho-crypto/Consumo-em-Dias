@@ -189,8 +189,8 @@ function isFixedCategory(id){return FIXED_CATEGORIES.some(c=>c.categoria_id===St
 function normalizeAppData(d){
  if(!d||typeof d!=="object")throw new Error("Não foi possível receber os dados da planilha.");
  const all=Array.isArray(d.allCategories)?d.allCategories:[], active=Array.isArray(d.categories)?d.categories:[];
- const fixed=FIXED_CATEGORIES.map(base=>{const existing=all.concat(active).find(c=>c&&String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||{};return Object.assign({},base,existing,{categoria_id:base.categoria_id,tipo_registro:"mensal",unidade:base.unidade,ativo:true,nome:existing.nome||base.nome});});
- d.categories=fixed.concat(active.filter(c=>c&&!isFixedCategory(c.categoria_id)&&!["FALSE","EXCLUIDA"].includes(String(c.ativo).toUpperCase())));
+ const fixed=FIXED_CATEGORIES.map(base=>{const existing=all.concat(active).find(c=>c&&String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||{};return Object.assign({},base,existing,{categoria_id:base.categoria_id,tipo_registro:"mensal",unidade:base.unidade,nome:existing.nome||base.nome});});
+ d.categories=fixed.filter(c=>!["FALSE","EXCLUIDA"].includes(String(c.ativo).toUpperCase())).concat(active.filter(c=>c&&!isFixedCategory(c.categoria_id)&&!["FALSE","EXCLUIDA"].includes(String(c.ativo).toUpperCase())));
  d.allCategories=fixed.concat((all.length?all:active).filter(c=>c&&!isFixedCategory(c.categoria_id)));
  ["monthlyBills","vehicles","refuelings","customRecords"].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[];});
  d.allVehicles=Array.isArray(d.allVehicles)?d.allVehicles:d.vehicles.slice();
@@ -321,10 +321,10 @@ function drawHome(){
  const month=currentMonth();
  const monthly=appData.categories.filter(c=>String(c.tipo_registro)==="mensal");
  const events=appData.categories.filter(c=>String(c.tipo_registro)!=="mensal");
- const ordered=FIXED_CATEGORIES.map(base=>appData.categories.find(c=>String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||base);
+ const ordered=FIXED_CATEGORIES.map(base=>appData.categories.find(c=>String(c.categoria_id).trim().toLowerCase()===base.categoria_id)).filter(Boolean);
  let h='<div class="grid dashboard-grid">';
- ordered.forEach(c=>{h+=dashboardMonthlyCard(c,month);});
- h+=dashboardVehiclesHubCard(month);
+ ordered.forEach(c=>{h+=customTabCard(c,dashboardMonthlyCard(c,month));});
+ if(hubSettings().active)h+=hubTabCard(month);
  h+='<button class="service-card add-card" onclick="openCategoryModal()"><span class="plus">+</span><strong>Adicionar Aba</strong><span class="service-meta">Criar nova função</span></button></div>';
  const customMonthly=monthly.filter(c=>!isFixedCategory(c.categoria_id));
  if(customMonthly.length&&readLocalPref("feature_custom",true)){h+='<div class="section-head"><h2>Outras abas mensais</h2></div><div class="grid">';customMonthly.forEach(c=>{h+=customTabCard(c,dashboardMonthlyCard(c,month));});h+='</div>';}
@@ -333,8 +333,8 @@ function drawHome(){
   events.forEach(function(c){h+=customTabCard(c,dashboardEventCard(c));});
   h+='</div>';
  }
- const energy=ordered.find(c=>c.categoria_id==="enel");
- const water=ordered.find(c=>c.categoria_id==="cagece");
+ const energy=categoryForManagement("enel");
+ const water=categoryForManagement("cagece");
  const energyRows=energy?appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(energy.categoria_id)&&String(b.mes_referencia).slice(0,7)===month;}):[];
  const waterRows=water?appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(water.categoria_id)&&String(b.mes_referencia).slice(0,7)===month;}):[];
  const fuelRows=appData.refuelings.filter(function(r){return String(r.data).slice(0,7)===month;});
@@ -350,7 +350,7 @@ function drawHome(){
  main.querySelectorAll("button[data-bill-category]").forEach(function(button){
   button.addEventListener("click",function(){openBillForm(button.getAttribute("data-bill-category"));});
  });
- bindCategoryActions(main);
+ bindCategoryActions(main);bindHubActions(main);
 }
 function dashboardMonthlyCard(c,month){
  const rows=appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(c.categoria_id);}).sort(function(a,b){return String(b.mes_referencia).localeCompare(String(a.mes_referencia));});
@@ -361,10 +361,49 @@ function dashboardMonthlyCard(c,month){
  const detail=last?num(last.consumo)+" "+escapeHtml(c.unidade||"")+"  |  "+money(last.valor_fatura):"Toque para lançar a fatura";
  return '<button type="button" class="service-card feature-card '+art+'"'+style+' data-bill-category="'+attr(c.categoria_id)+'" aria-label="Lançar fatura de '+attr(c.nome)+'"><span class="card-badge">'+badge+'</span><span class="feature-copy"><span class="service-name">'+escapeHtml(c.nome)+'</span><span class="service-meta">Consumo de '+(art==="art-electric"?"Energia":(art==="art-water"?"Água":escapeHtml(c.unidade||"Consumo")))+'</span><span class="card-detail">'+detail+'</span></span></button>';
 }
+
+function hubSettings(){
+ const s=appData.settings||{};
+ return {name:s.vehicles_hub_name||"Veículos",photo:s.vehicles_hub_photo||"",active:String(s.vehicles_hub_active).toLowerCase()!=="false"};
+}
+function hubButton(action,label){
+ return '<button type="button" class="btn '+(action==="delete"?"report-delete":"secondary")+'" data-hub-action="'+action+'">'+label+'</button>';
+}
+function hubTabCard(month){
+ return '<div class="custom-tab-wrap">'+dashboardVehiclesHubCard(month)+'<div class="custom-tab-actions">'+hubButton("edit","Editar")+hubButton("delete","Excluir")+'</div></div>';
+}
+function hubManageCard(){
+ const hub=hubSettings();
+ return '<div class="section-head"><h2>Central de veículos</h2></div><section class="card"><div class="category-manage-item"><div class="setting-title">'+escapeHtml(hub.name)+'</div><div class="setting-desc">'+(hub.active?"Aba ativa":"Aba excluída do painel")+'</div><div class="custom-tab-actions">'+(hub.active?hubButton("edit","Editar")+hubButton("delete","Excluir"):hubButton("restore","Restaurar"))+'</div></div></section>';
+}
+function bindHubActions(main){
+ main.querySelectorAll("[data-hub-action]").forEach(btn=>btn.addEventListener("click",()=>{
+  if(!appData.allTabActions){showServerUpgrade("gerenciar a central de veículos");return;}
+  const action=btn.dataset.hubAction;
+  if(action==="edit")openHubEdit();
+  else if(action==="delete")openHubDelete();
+  else if(action==="restore"){const h=hubSettings();saveHub({name:h.name,photoUrl:h.photo,active:true});}
+ }));
+}
+function saveHub(p,form){
+ if(form)busy(form,true);
+ google.script.run.withSuccessHandler(()=>{closeModal();showToast("Central de veículos atualizada.");reloadData();}).withFailureHandler(e=>{if(form)busy(form,false);showError(e);}).updateVehiclesHub(p,sessionToken);
+}
+function openHubEdit(){
+ const h=hubSettings();
+ showModal("Editar aba de veículos",'<form id="edit-hub-form">'+recordField("name","Nome da aba","text",h.name,'required maxlength="80"')+recordField("photoUrl","Link HTTPS da foto","url",h.photo,"")+'<div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar alterações</button></div></form>');
+ document.getElementById("edit-hub-form").addEventListener("submit",ev=>{ev.preventDefault();const f=ev.target,p={active:true};new FormData(f).forEach((value,key)=>p[key]=value);saveHub(p,f);});
+}
+function openHubDelete(){
+ const h=hubSettings();
+ showModal("Excluir aba de veículos?",'<p class="setting-desc">A central será removida da tela inicial. Seus veículos e abastecimentos serão mantidos. Você poderá restaurar a central em Gerenciar Abas.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button type="button" class="btn report-delete" id="confirm-hub-delete">Excluir aba</button></div>');
+ document.getElementById("confirm-hub-delete").addEventListener("click",()=>{saveHub({name:h.name,photoUrl:h.photo,active:false});});
+}
+
 function dashboardVehiclesHubCard(month){
- const count=appData.vehicles.length;
+ const count=appData.vehicles.length,hub=hubSettings();
  const rows=appData.refuelings.filter(r=>String(r.data).slice(0,7)===month);
- return '<button type="button" class="service-card feature-card art-moto" onclick="navigate(&quot;vehicles&quot;)" aria-label="Abrir central de veículos"><span class="card-badge">⛽</span><span class="feature-copy"><span class="service-name">Veículos</span><span class="service-meta">Consumo de Combustível</span><span class="card-detail">'+(count?count+(count===1?" veículo cadastrado":" veículos cadastrados")+" · "+money(sum(rows,"valor_total")):"Cadastre motos, carros e outros")+'</span></span></button>';
+ return '<button type="button" class="service-card feature-card '+(hub.photo?'art-custom':'art-moto')+'"'+(hub.photo?' style="background-image:linear-gradient(180deg,transparent,rgba(0,0,0,.84)),url(&quot;'+attr(hub.photo)+'&quot;)"':'')+' onclick="navigate(&quot;vehicles&quot;)" aria-label="Abrir central de veículos"><span class="card-badge">⛽</span><span class="feature-copy"><span class="service-name">'+escapeHtml(hub.name)+'</span><span class="service-meta">Consumo de Combustível</span><span class="card-detail">'+(count?count+(count===1?" veículo cadastrado":" veículos cadastrados")+" · "+money(sum(rows,"valor_total")):"Cadastre motos, carros e outros")+'</span></span></button>';
 }
 function drawVehicles(){
  const month=currentMonth(),vehicles=appData.vehicles;
@@ -524,20 +563,19 @@ function settingsOption(icon,title,description,action){
  return '<button class="settings-option" onclick="'+action+'"><span class="setting-icon">'+icon+'</span><span class="setting-copy"><strong>'+title+'</strong><small>'+description+'</small></span><span class="setting-arrow">›</span></button>';
 }
 function drawManage(){
- const cats=(appData.allCategories||appData.categories||[]).filter(c=>String(c.ativo).toUpperCase()!=="EXCLUIDA");
- let h='<div class="page-heading"><h1>Suas abas</h1></div><div class="subline">Edite ou exclua abas personalizadas. As abas fixas permanecem no painel.</div><div class="section-head"><h2>Categorias cadastradas</h2><button onclick="openCategoryModal()">+ Adicionar</button></div><section class="card">';
+ const cats=(appData.allCategories||appData.categories||[]);
+ let h='<div class="page-heading"><h1>Suas abas</h1></div><div class="subline">Edite, exclua ou restaure qualquer aba de consumo.</div><div class="section-head"><h2>Categorias cadastradas</h2><button onclick="openCategoryModal()">+ Adicionar</button></div><section class="card">';
  cats.forEach(c=>{
-  const fixed=isFixedCategory(c.categoria_id),active=String(c.ativo).toUpperCase()!=="FALSE";
-  h+='<div class="category-manage-item"><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(fixed?"Aba fixa":active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div><div class="custom-tab-actions">';
-  h+=categoryActionButton(c,"photo","Foto");
-  if(!fixed){h+=categoryActionButton(c,"edit","Editar")+categoryActionButton(c,"delete","Excluir")+categoryActionButton(c,active?"deactivate":"activate",active?"Desativar":"Reativar");}
+  const status=String(c.ativo).toUpperCase(),active=!["FALSE","EXCLUIDA"].includes(status);
+  h+='<div class="category-manage-item"><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(status==="EXCLUIDA"?"Aba excluída":active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div><div class="custom-tab-actions">';
+  if(status==="EXCLUIDA"){h+=categoryActionButton(c,"activate","Restaurar");}else{h+=categoryActionButton(c,"photo","Foto")+categoryActionButton(c,"edit","Editar")+categoryActionButton(c,"delete","Excluir")+categoryActionButton(c,active?"deactivate":"activate",active?"Desativar":"Reativar");}
   h+='</div></div>';
  });
- h+='</section><div class="section-head"><h2>Veículos</h2><button onclick="openVehicleModal()">+ Adicionar</button></div><section class="card">';
+ h+='</section>'+hubManageCard()+'<div class="section-head"><h2>Veículos</h2><button onclick="openVehicleModal()">+ Adicionar</button></div><section class="card">';
  if(appData.vehicles.length){appData.vehicles.forEach(v=>{h+='<div class="category-manage-item"><div class="setting-title">'+escapeHtml(v.nome)+'</div><div class="setting-desc">'+escapeHtml([v.marca,v.modelo,v.ano].filter(Boolean).join(" "))+'</div><div class="custom-tab-actions">'+vehicleActionButton(v,"edit","Editar")+vehicleActionButton(v,"delete","Excluir")+'</div></div>';});}
  else h+='<div class="setting-desc">Nenhum veículo cadastrado.</div>';
- h+='</section><div class="footnote">Excluir uma aba personalizada retira a aba do painel e preserva os lançamentos nos relatórios.</div>';
- const main=document.getElementById("main");main.innerHTML=h;bindCategoryActions(main);bindVehicleActions(main);
+ h+='</section><div class="footnote">Excluir uma aba retira a aba do painel e preserva os lançamentos nos relatórios. Você pode restaurar abas excluídas aqui.</div>';
+ const main=document.getElementById("main");main.innerHTML=h;bindCategoryActions(main);bindVehicleActions(main);bindHubActions(main);
 }
 function categoryActionButton(c,action,label){
  return '<button type="button" class="btn '+(action==="delete"?"report-delete":"secondary")+'" data-category-action="'+action+'" data-category-id="'+attr(c.categoria_id)+'">'+label+'</button>';
@@ -552,15 +590,15 @@ function bindCategoryActions(main){
  main.querySelectorAll("[data-category-action]").forEach(btn=>btn.addEventListener("click",()=>{
   const id=btn.dataset.categoryId,a=btn.dataset.categoryAction;
   if(a==="photo"){openPhotoModal(id);return;}
-  if(a==="activate"||a==="deactivate"){toggleCategory(id,a==="activate");return;}
-  if(!appData.categoryActions){showServerUpgrade("editar ou excluir abas");return;}
+  if(a==="activate"||a==="deactivate"){if(!appData.allTabActions){showServerUpgrade("restaurar ou desativar abas");return;}toggleCategory(id,a==="activate");return;}
+  if(!appData.allTabActions){showServerUpgrade("editar ou excluir abas");return;}
   if(a==="edit")openCategoryEdit(id);else if(a==="delete")openCategoryDelete(id);
  }));
 }
 function openCategoryEdit(id){
  const c=categoryForManagement(id);
- if(!c||isFixedCategory(id))return;
- const hasRecords=appData.monthlyBills.concat(appData.customRecords).some(r=>String(r.categoria_id)===String(id));
+ if(!c)return;
+ const hasRecords=isFixedCategory(id)||appData.monthlyBills.concat(appData.customRecords).some(r=>String(r.categoria_id)===String(id));
  const type=String(c.tipo_registro),unit=String(c.unidade||"unidade");
  let fields=recordField("name","Nome da aba","text",c.nome,"required");
  fields+='<div class="field"><label>Frequência de registro</label><select name="recordType" '+(hasRecords?"disabled":"")+'><option value="mensal" '+(type==="mensal"?"selected":"")+'>Mensal</option><option value="evento" '+(type==="evento"?"selected":"")+'>Por ocorrência</option></select></div>';
@@ -575,8 +613,8 @@ function openCategoryEdit(id){
  });
 }
 function openCategoryDelete(id){
- const c=categoryForManagement(id);if(!c||isFixedCategory(id))return;
- showModal("Excluir aba · "+c.nome,'<p class="setting-desc">A aba será removida do painel e das configurações. Os lançamentos anteriores continuarão nos relatórios.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button type="button" class="btn report-delete" id="confirm-category-delete">Excluir aba</button></div>');
+ const c=categoryForManagement(id);if(!c)return;
+ showModal("Excluir aba · "+c.nome,'<p class="setting-desc">A aba será removida do painel. Os lançamentos anteriores continuarão nos relatórios. Você poderá restaurá-la em Gerenciar Abas.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button type="button" class="btn report-delete" id="confirm-category-delete">Excluir aba</button></div>');
  const b=document.getElementById("confirm-category-delete");
  b.addEventListener("click",()=>{b.disabled=true;google.script.run.withSuccessHandler(()=>{closeModal();showToast("Aba excluída. Histórico preservado.");reloadData();}).withFailureHandler(e=>{b.disabled=false;showError(e);}).deleteCategory(id,sessionToken);});
 }
@@ -600,7 +638,6 @@ function submitChangePassword(ev){
 }
 function lockApp(){sessionToken="";renderLogin();showToast("Aplicativo bloqueado.");}
 function toggleCategory(id,active){
- if(isFixedCategory(id)&&!active){showToast("Esta aba é fixa.");return;}
  google.script.run.withSuccessHandler(function(){showToast(active?"Aba reativada.":"Aba desativada.");reloadData();}).withFailureHandler(showError).setCategoryActive(id,active,sessionToken);
 }
 function openPhotoModal(id){
@@ -766,7 +803,7 @@ function findCategory(id){
  const fixed=FIXED_CATEGORIES.find(c=>c.categoria_id===key);
  const active=Array.isArray(appData.categories)?appData.categories:[];
  const found=active.find(c=>c&&String(c.categoria_id||"").trim().toLowerCase()===key);
- if(fixed)return Object.assign({},fixed,found||{},{categoria_id:fixed.categoria_id,tipo_registro:"mensal",unidade:fixed.unidade,ativo:true,nome:(found&&found.nome)||fixed.nome});
+ if(fixed&&found)return Object.assign({},fixed,found,{categoria_id:fixed.categoria_id,tipo_registro:"mensal",unidade:fixed.unidade,nome:found.nome||fixed.nome});
  return found;
 }
 function findVehicle(id){return appData.vehicles.find(v=>String(v.veiculo_id)===String(id));}

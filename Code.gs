@@ -91,7 +91,7 @@ function getInitialData(sessionToken) {
       nome: existing.nome || base.nome,
       tipo_registro: "mensal",
       unidade: base.unidade,
-      ativo: true
+      ativo: Object.prototype.hasOwnProperty.call(existing,"ativo") ? existing.ativo : true
     });
   });
   const customCategories = allCategories.filter(function(row) {
@@ -103,7 +103,7 @@ function getInitialData(sessionToken) {
     return !["FALSE","EXCLUIDA"].includes(String(row.ativo).toUpperCase());
   });
   return {
-    categories: fixedCategories.concat(activeCustomCategories),
+    categories: fixedCategories.filter(row=>!["FALSE","EXCLUIDA"].includes(String(row.ativo).toUpperCase())).concat(activeCustomCategories),
     allCategories: fixedCategories.concat(customCategories),
     monthlyBills: readObjects_("ContasMensais"),
     vehicles: readObjects_("Veiculos").filter(function(row) {
@@ -116,7 +116,8 @@ function getInitialData(sessionToken) {
     appVersion: getRemoteVersion_(),
     recordActions: true,
     categoryActions: true,
-    vehicleActions: true
+    vehicleActions: true,
+    allTabActions: true
   };
 }
 
@@ -135,7 +136,7 @@ function saveMonthlyBill(payload, sessionToken) {
   })[0];
 
   if (!category) throw new Error("Categoria não encontrada.");
-  if (["FALSE","EXCLUIDA"].includes(String(category.ativo).toUpperCase()) && !["enel","cagece"].includes(categoryId.toLowerCase())) throw new Error("Esta aba não está ativa.");
+  if (["FALSE","EXCLUIDA"].includes(String(category.ativo).toUpperCase())) throw new Error("Esta aba não está ativa.");
   if (String(category.tipo_registro) !== "mensal") {
     throw new Error("Esta categoria não está configurada para registros mensais.");
   }
@@ -252,7 +253,7 @@ function saveCustomRecord(payload, sessionToken) {
   })[0];
 
   if (!category) throw new Error("Categoria não encontrada.");
-  if (["FALSE","EXCLUIDA"].includes(String(category.ativo).toUpperCase()) && !["enel","cagece"].includes(categoryId.toLowerCase())) throw new Error("Esta aba não está ativa.");
+  if (["FALSE","EXCLUIDA"].includes(String(category.ativo).toUpperCase())) throw new Error("Esta aba não está ativa.");
   if (String(category.tipo_registro) !== "evento") {
     throw new Error("Use o formulário mensal para esta categoria.");
   }
@@ -406,13 +407,12 @@ function changeAppPassword(currentPassword, newPassword, sessionToken) {
 function setCategoryActive(categoryId, active, sessionToken) {
   requireAppSession_(sessionToken);
   categoryId = requiredText_(categoryId, "Categoria");
-  if (["enel","cagece"].indexOf(categoryId.toLowerCase())>=0 && !(active===true || String(active).toUpperCase()==="TRUE")) throw new Error("Enel e Cagece são abas fixas.");
   const sheet = getSheet_("Categorias");
   const rows = sheet.getDataRange().getValues();
 
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0]) === categoryId) {
-      if(String(rows[i][6]).toUpperCase()==="EXCLUIDA")throw new Error("Esta aba foi excluída.");
+      if(String(rows[i][6]).toUpperCase()==="EXCLUIDA" && !(active===true || String(active).toUpperCase()==="TRUE"))throw new Error("Esta aba foi excluída.");
       sheet.getRange(i + 1, 7).setValue(active === true || String(active).toUpperCase() === "TRUE");
       return { success: true, categoryId: categoryId, active: active === true || String(active).toUpperCase() === "TRUE" };
     }
@@ -578,7 +578,7 @@ function ensureDefaultCategories_() {
       if(String(row[0])!==item[0])sheet.getRange(index+1,1).setValue(item[0]);
       if(!String(row[1]).trim())sheet.getRange(index+1,2).setValue(item[1]);
       if(String(row[2])!=="mensal"||String(row[3])!==item[3])sheet.getRange(index+1,3,1,2).setValues([[item[2],item[3]]]);
-      if(row[6]!==true)sheet.getRange(index+1,7).setValue(true);
+      // Preserva a escolha de ocultar ou excluir uma aba padrão.
     });
     SpreadsheetApp.flush();
   } finally { lock.releaseLock(); }
@@ -779,7 +779,6 @@ function refuelDerived_(rows,vehicleId) {
 /** Gerenciamento de abas personalizadas, preservando o histórico. */
 function categoryTarget_(id) {
   id=requiredText_(id,"Categoria");
-  if(["enel","cagece"].includes(id.trim().toLowerCase()))throw new Error("Enel e Cagece são abas fixas.");
   const sheet=getSheet_("Categorias"), rows=sheet.getDataRange().getValues();
   const matches=[];
   rows.forEach((r,i)=>{if(i>0&&String(r[0])===id)matches.push(i);});
@@ -798,6 +797,7 @@ function updateCategory(id,payload,sessionToken) {
     const t=categoryTarget_(id),p=payload||{},r=t.row;
     const name=requiredText_(p.name,"Nome da aba"),type=requiredText_(p.recordType,"Frequência"),unit=requiredText_(p.unit,"Unidade");
     if(!["mensal","evento"].includes(type))throw new Error("Frequência inválida.");
+    if(["enel","cagece"].includes(t.id.toLowerCase())&&(type!=="mensal"||unit!==(t.id.toLowerCase()==="enel"?"kWh":"m³")))throw new Error("A unidade e frequência originais desta aba precisam ser mantidas.");
     if([name,unit].some(x=>/^[=+@-]/.test(x)))throw new Error("Nome ou unidade inválidos.");
     const photo=String(p.photoUrl||"").trim(),icon=String(p.icon||"📊").trim();
     if(photo&&!/^https:\/\/\S+$/i.test(photo))throw new Error("A foto precisa usar HTTPS.");
@@ -852,6 +852,26 @@ function deleteVehicle(id,sessionToken) {
   try{
     const t=vehicleTarget_(id);
     t.sheet.getRange(t.index+1,9).setValue("EXCLUIDA");
+    SpreadsheetApp.flush();return {success:true};
+  }finally{lock.releaseLock();}
+}
+
+/** Personalização da central de veículos, sem excluir seus cadastros. */
+function updateVehiclesHub(payload,sessionToken){
+  requireAppSession_(sessionToken);
+  const p=payload||{},name=requiredText_(p.name,"Nome da aba");
+  const photo=String(p.photoUrl||"").trim();
+  if(/^[=+@-]/.test(name)||name.length>80)throw new Error("Nome inválido.");
+  if(photo&&!/^https:\/\/[^\s"'<>]+$/i.test(photo))throw new Error("A foto precisa usar HTTPS.");
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const sheet=getSheet_("Configuracoes"),rows=sheet.getDataRange().getValues();
+    const fields={vehicles_hub_name:name,vehicles_hub_photo:photo,vehicles_hub_active:p.active===false?"false":"true"};
+    Object.keys(fields).forEach(key=>{
+      const i=rows.findIndex((r,j)=>j>0&&String(r[0])===key);
+      if(i>=0)sheet.getRange(i+1,2).setValue(fields[key]);
+      else sheet.appendRow([key,fields[key],"Central de veículos"]);
+    });
     SpreadsheetApp.flush();return {success:true};
   }finally{lock.releaseLock();}
 }
