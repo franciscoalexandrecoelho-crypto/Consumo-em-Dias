@@ -160,6 +160,15 @@ button[data-bill-category]{cursor:pointer;touch-action:manipulation}
 .month-summary-row .sum-value{white-space:normal;min-width:0}
 .sum-daily{display:block;font-size:11px;color:#ffc2c5;line-height:1.5;margin-top:5px}
 .summary-note{padding:8px 13px 12px;color:#bdbdbd;font-size:10px;line-height:1.5;border-top:1px solid #302020}
+
+.custom-tab-wrap{min-width:0;display:flex;flex-direction:column;gap:6px}
+.custom-tab-wrap>.feature-card{width:100%}
+.custom-tab-actions{display:flex;gap:5px}
+.custom-tab-actions .btn{flex:1;min-width:0;padding:9px 5px;font-size:11px}
+.category-manage-item{padding:12px 0;border-bottom:1px solid var(--line)}
+.category-manage-item:last-child{border-bottom:0}
+.category-manage-item .custom-tab-actions{margin-top:9px;flex-wrap:wrap}
+.category-manage-item .custom-tab-actions .btn{flex:1 1 28%}
 </style></head>
 <body>
 <div class="app">
@@ -177,7 +186,7 @@ function normalizeAppData(d){
  if(!d||typeof d!=="object")throw new Error("Não foi possível receber os dados da planilha.");
  const all=Array.isArray(d.allCategories)?d.allCategories:[], active=Array.isArray(d.categories)?d.categories:[];
  const fixed=FIXED_CATEGORIES.map(base=>{const existing=all.concat(active).find(c=>c&&String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||{};return Object.assign({},base,existing,{categoria_id:base.categoria_id,tipo_registro:"mensal",unidade:base.unidade,ativo:true,nome:existing.nome||base.nome});});
- d.categories=fixed.concat(active.filter(c=>c&&!isFixedCategory(c.categoria_id)));
+ d.categories=fixed.concat(active.filter(c=>c&&!isFixedCategory(c.categoria_id)&&!["FALSE","EXCLUIDA"].includes(String(c.ativo).toUpperCase())));
  d.allCategories=fixed.concat((all.length?all:active).filter(c=>c&&!isFixedCategory(c.categoria_id)));
  ["monthlyBills","vehicles","refuelings","customRecords"].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[];});
  d.settings=d.settings||{};
@@ -312,11 +321,11 @@ function drawHome(){
  h+=dashboardVehicleCard(appData.vehicles[0],month);
  h+='<button class="service-card add-card" onclick="openCategoryModal()"><span class="plus">+</span><strong>Adicionar Aba</strong><span class="service-meta">Criar nova função</span></button></div>';
  const customMonthly=monthly.filter(c=>!isFixedCategory(c.categoria_id));
- if(customMonthly.length&&readLocalPref("feature_custom",true)){h+='<div class="section-head"><h2>Outras abas mensais</h2></div><div class="grid">';customMonthly.forEach(c=>{h+=dashboardMonthlyCard(c,month);});h+='</div>';}
+ if(customMonthly.length&&readLocalPref("feature_custom",true)){h+='<div class="section-head"><h2>Outras abas mensais</h2></div><div class="grid">';customMonthly.forEach(c=>{h+=customTabCard(c,dashboardMonthlyCard(c,month));});h+='</div>';}
  if(appData.vehicles.length>1){h+='<div class="section-head"><h2>Outros veículos</h2></div><div class="grid">';appData.vehicles.slice(1).forEach(v=>{h+=dashboardVehicleCard(v,month);});h+='</div>';}
  if(events.length&&readLocalPref("feature_custom",true)){
   h+='<div class="section-head"><h2>Outras funções</h2><button onclick="navigate(\'manage\')">Gerenciar</button></div><div class="grid">';
-  events.forEach(function(c){h+=dashboardEventCard(c);});
+  events.forEach(function(c){h+=customTabCard(c,dashboardEventCard(c));});
   h+='</div>';
  }
  const energy=ordered.find(c=>c.categoria_id==="enel");
@@ -336,6 +345,7 @@ function drawHome(){
  main.querySelectorAll("button[data-bill-category]").forEach(function(button){
   button.addEventListener("click",function(){openBillForm(button.getAttribute("data-bill-category"));});
  });
+ bindCategoryActions(main);
 }
 function dashboardMonthlyCard(c,month){
  const rows=appData.monthlyBills.filter(function(b){return String(b.categoria_id)===String(c.categoria_id);}).sort(function(a,b){return String(b.mes_referencia).localeCompare(String(a.mes_referencia));});
@@ -405,7 +415,7 @@ function drawHistory(){
  const main=document.getElementById("main");main.innerHTML=h;
  main.querySelectorAll("[data-record-action]").forEach(btn=>btn.addEventListener("click",()=>{
   const kind=btn.dataset.kind,id=btn.dataset.id;
-  if(!appData.recordActions){showToast("Atualize a implantação do Apps Script para editar ou excluir.");return;}
+  if(!appData.recordActions){showServerUpgrade("editar ou excluir lançamentos");return;}
   if(btn.dataset.recordAction==="edit")openRecordEdit(kind,id);else openRecordDelete(kind,id);
  }));
 }
@@ -457,17 +467,65 @@ function settingsOption(icon,title,description,action){
  return '<button class="settings-option" onclick="'+action+'"><span class="setting-icon">'+icon+'</span><span class="setting-copy"><strong>'+title+'</strong><small>'+description+'</small></span><span class="setting-arrow">›</span></button>';
 }
 function drawManage(){
- const cats=appData.allCategories||appData.categories||[];
- let h='<div class="page-heading"><h1>Suas abas</h1></div><div class="subline">Adicione categorias e controle quais aparecem no painel.</div><div class="section-head"><h2>Categorias cadastradas</h2><button onclick="openCategoryModal()">+ Adicionar</button></div><section class="card">';
- if(cats.length){cats.forEach(function(c){const active=String(c.ativo).toUpperCase()!=="FALSE";h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" onclick="openPhotoModal(&quot;'+attr(c.categoria_id)+'&quot;)">Foto</button>'+(isFixedCategory(c.categoria_id)?'<span class="pill">Fixa</span>':'<button class="btn secondary" onclick="toggleCategory(&quot;'+attr(c.categoria_id)+'&quot;,'+(!active)+')">'+(active?"Desativar":"Reativar")+'</button>')+'</div></div>';});}
- else h+='<div class="setting-desc">Nenhuma aba cadastrada.</div>';
+ const cats=(appData.allCategories||appData.categories||[]).filter(c=>String(c.ativo).toUpperCase()!=="EXCLUIDA");
+ let h='<div class="page-heading"><h1>Suas abas</h1></div><div class="subline">Edite ou exclua abas personalizadas. As abas fixas permanecem no painel.</div><div class="section-head"><h2>Categorias cadastradas</h2><button onclick="openCategoryModal()">+ Adicionar</button></div><section class="card">';
+ cats.forEach(c=>{
+  const fixed=isFixedCategory(c.categoria_id),active=String(c.ativo).toUpperCase()!=="FALSE";
+  h+='<div class="category-manage-item"><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(fixed?"Aba fixa":active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div><div class="custom-tab-actions">';
+  h+=categoryActionButton(c,"photo","Foto");
+  if(!fixed){h+=categoryActionButton(c,"edit","Editar")+categoryActionButton(c,"delete","Excluir")+categoryActionButton(c,active?"deactivate":"activate",active?"Desativar":"Reativar");}
+  h+='</div></div>';
+ });
  h+='</section><div class="section-head"><h2>Veículos</h2><button onclick="openVehicleModal()">+ Adicionar</button></div><section class="card">';
- if(appData.vehicles.length){appData.vehicles.forEach(function(v){h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(v.nome)+'</div><div class="setting-desc">'+escapeHtml([v.marca,v.modelo,v.ano].filter(Boolean).join(" "))+'</div></div><span class="pill">Ativo</span></div>';});}
+ if(appData.vehicles.length){appData.vehicles.forEach(v=>{h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(v.nome)+'</div><div class="setting-desc">'+escapeHtml([v.marca,v.modelo,v.ano].filter(Boolean).join(" "))+'</div></div><span class="pill">Ativo</span></div>';});}
  else h+='<div class="setting-desc">Nenhum veículo cadastrado.</div>';
- h+='</section><div class="footnote">Os registros antigos são preservados quando uma aba é desativada.</div>';
- document.getElementById("main").innerHTML=h;
+ h+='</section><div class="footnote">Excluir uma aba personalizada retira a aba do painel e preserva os lançamentos nos relatórios.</div>';
+ const main=document.getElementById("main");main.innerHTML=h;bindCategoryActions(main);
 }
-
+function categoryActionButton(c,action,label){
+ return '<button type="button" class="btn '+(action==="delete"?"report-delete":"secondary")+'" data-category-action="'+action+'" data-category-id="'+attr(c.categoria_id)+'">'+label+'</button>';
+}
+function customTabCard(c,card){
+ return '<div class="custom-tab-wrap">'+card+'<div class="custom-tab-actions">'+categoryActionButton(c,"edit","Editar")+categoryActionButton(c,"delete","Excluir")+'</div></div>';
+}
+function categoryForManagement(id){
+ return (appData.allCategories||appData.categories||[]).find(c=>String(c.categoria_id)===String(id));
+}
+function bindCategoryActions(main){
+ main.querySelectorAll("[data-category-action]").forEach(btn=>btn.addEventListener("click",()=>{
+  const id=btn.dataset.categoryId,a=btn.dataset.categoryAction;
+  if(a==="photo"){openPhotoModal(id);return;}
+  if(a==="activate"||a==="deactivate"){toggleCategory(id,a==="activate");return;}
+  if(!appData.categoryActions){showServerUpgrade("editar ou excluir abas");return;}
+  if(a==="edit")openCategoryEdit(id);else if(a==="delete")openCategoryDelete(id);
+ }));
+}
+function openCategoryEdit(id){
+ const c=categoryForManagement(id);
+ if(!c||isFixedCategory(id))return;
+ const hasRecords=appData.monthlyBills.concat(appData.customRecords).some(r=>String(r.categoria_id)===String(id));
+ const type=String(c.tipo_registro),unit=String(c.unidade||"unidade");
+ let fields=recordField("name","Nome da aba","text",c.nome,"required");
+ fields+='<div class="field"><label>Frequência de registro</label><select name="recordType" '+(hasRecords?"disabled":"")+'><option value="mensal" '+(type==="mensal"?"selected":"")+'>Mensal</option><option value="evento" '+(type==="evento"?"selected":"")+'>Por ocorrência</option></select></div>';
+ fields+=recordField("unit","Unidade","text",unit,hasRecords?"readonly":"required");
+ fields+=recordField("icon","Ícone/emoji","text",c.icone||"📊",'maxlength="12"');
+ fields+=recordField("photoUrl","Link HTTPS da foto","url",c.foto_url||"","");
+ if(hasRecords)fields+='<p class="footnote">A unidade e a frequência ficam protegidas para preservar seus lançamentos.</p>';
+ showModal("Editar aba · "+c.nome,'<form id="edit-category-form">'+fields+'<div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar alterações</button></div></form>');
+ document.getElementById("edit-category-form").addEventListener("submit",ev=>{
+  ev.preventDefault();const f=ev.target,p={};new FormData(f).forEach((value,key)=>p[key]=value);if(hasRecords)p.recordType=type;
+  busy(f,true);google.script.run.withSuccessHandler(()=>{closeModal();showToast("Aba atualizada.");reloadData();}).withFailureHandler(e=>{busy(f,false);showError(e);}).updateCategory(id,p,sessionToken);
+ });
+}
+function openCategoryDelete(id){
+ const c=categoryForManagement(id);if(!c||isFixedCategory(id))return;
+ showModal("Excluir aba · "+c.nome,'<p class="setting-desc">A aba será removida do painel e das configurações. Os lançamentos anteriores continuarão nos relatórios.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button type="button" class="btn report-delete" id="confirm-category-delete">Excluir aba</button></div>');
+ const b=document.getElementById("confirm-category-delete");
+ b.addEventListener("click",()=>{b.disabled=true;google.script.run.withSuccessHandler(()=>{closeModal();showToast("Aba excluída. Histórico preservado.");reloadData();}).withFailureHandler(e=>{b.disabled=false;showError(e);}).deleteCategory(id,sessionToken);});
+}
+function showServerUpgrade(action){
+ showModal("Atualização do servidor necessária",'<p class="setting-desc">A interface foi atualizada, mas a implantação do Google Apps Script ainda é antiga. Para '+escapeHtml(action)+', abra o código atualizado, copie para o projeto existente e publique uma nova versão da mesma implantação.</p><p class="footnote">Não crie outro projeto e não desinstale o aplicativo.</p><div class="form-actions"><a class="btn secondary" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://raw.githubusercontent.com/franciscoalexandrecoelho-crypto/Consumo-em-Dias/main/Code.gs">Abrir código</a><a class="btn" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://script.google.com/home">Apps Script</a></div><div class="form-actions"><button class="btn secondary" onclick="closeModal();reloadData()">Já atualizei · conferir</button></div>');
+}
 function openPasswordModal(){
  if(securityStatus.passwordConfigured){
   showModal("Alterar senha do aplicativo",'<form onsubmit="submitChangePassword(event)"><div class="field"><label>Senha atual</label><input name="currentPassword" type="password" autocomplete="current-password" minlength="6" required></div><div class="field"><label>Nova senha</label><input name="newPassword" type="password" autocomplete="new-password" minlength="6" required></div><div class="field"><label>Confirmar nova senha</label><input name="confirmPassword" type="password" autocomplete="new-password" minlength="6" required></div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar senha</button></div></form>');
@@ -489,7 +547,7 @@ function toggleCategory(id,active){
  google.script.run.withSuccessHandler(function(){showToast(active?"Aba reativada.":"Aba desativada.");reloadData();}).withFailureHandler(showError).setCategoryActive(id,active,sessionToken);
 }
 function openPhotoModal(id){
- const c=findCategory(id);if(!c)return;
+ const c=categoryForManagement(id)||findCategory(id);if(!c)return;
  showModal("Foto da aba · "+c.nome,'<form onsubmit="submitCategoryPhoto(event, &quot;'+attr(id)+'&quot;)"><div class="field"><label>Endereço HTTPS da foto</label><input name="photoUrl" type="url" value="'+attr(c.foto_url||"")+'" placeholder="https://..."></div><div class="footnote">Cole um link HTTPS direto para a imagem. O campo vazio remove a foto.</div><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar foto</button></div></form>');
 }
 function submitCategoryPhoto(ev,id){

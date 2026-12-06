@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "releaseDate": "2026-12-06",
-  "notes": "Editar e excluir lançamentos com confirmação, datas em português e médias diárias no resumo mensal."
+  "notes": "Editar e excluir abas personalizadas individualmente, mantendo o histórico; orientação de atualização do servidor para edição e exclusão de lançamentos."
 }

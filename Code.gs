@@ -100,7 +100,7 @@ function getInitialData(sessionToken) {
     });
   });
   const activeCustomCategories = customCategories.filter(function(row) {
-    return String(row.ativo).toUpperCase() !== "FALSE";
+    return !["FALSE","EXCLUIDA"].includes(String(row.ativo).toUpperCase());
   });
   return {
     categories: fixedCategories.concat(activeCustomCategories),
@@ -113,7 +113,8 @@ function getInitialData(sessionToken) {
     customRecords: readObjects_("RegistrosPersonalizados"),
     settings: getSettings_(),
     appVersion: getRemoteVersion_(),
-    recordActions: true
+    recordActions: true,
+    categoryActions: true
   };
 }
 
@@ -132,6 +133,7 @@ function saveMonthlyBill(payload, sessionToken) {
   })[0];
 
   if (!category) throw new Error("Categoria não encontrada.");
+  if (["FALSE","EXCLUIDA"].includes(String(category.ativo).toUpperCase()) && !["enel","cagece"].includes(categoryId.toLowerCase())) throw new Error("Esta aba não está ativa.");
   if (String(category.tipo_registro) !== "mensal") {
     throw new Error("Esta categoria não está configurada para registros mensais.");
   }
@@ -250,6 +252,7 @@ function saveCustomRecord(payload, sessionToken) {
   })[0];
 
   if (!category) throw new Error("Categoria não encontrada.");
+  if (["FALSE","EXCLUIDA"].includes(String(category.ativo).toUpperCase()) && !["enel","cagece"].includes(categoryId.toLowerCase())) throw new Error("Esta aba não está ativa.");
   if (String(category.tipo_registro) !== "evento") {
     throw new Error("Use o formulário mensal para esta categoria.");
   }
@@ -409,6 +412,7 @@ function setCategoryActive(categoryId, active, sessionToken) {
 
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0]) === categoryId) {
+      if(String(rows[i][6]).toUpperCase()==="EXCLUIDA")throw new Error("Esta aba foi excluída.");
       sheet.getRange(i + 1, 7).setValue(active === true || String(active).toUpperCase() === "TRUE");
       return { success: true, categoryId: categoryId, active: active === true || String(active).toUpperCase() === "TRUE" };
     }
@@ -770,4 +774,46 @@ function refuelDerived_(rows,vehicleId) {
     }
     return {index:x.index,distance:distance,efficiency:efficiency};
   });
+}
+
+/** Gerenciamento de abas personalizadas, preservando o histórico. */
+function categoryTarget_(id) {
+  id=requiredText_(id,"Categoria");
+  if(["enel","cagece"].includes(id.trim().toLowerCase()))throw new Error("Enel e Cagece são abas fixas.");
+  const sheet=getSheet_("Categorias"), rows=sheet.getDataRange().getValues();
+  const matches=[];
+  rows.forEach((r,i)=>{if(i>0&&String(r[0])===id)matches.push(i);});
+  if(matches.length!==1)throw new Error("Aba não encontrada ou duplicada.");
+  const index=matches[0],row=rows[index];
+  if(String(row[6]).toUpperCase()==="EXCLUIDA")throw new Error("Esta aba já foi excluída.");
+  return {sheet:sheet,index:index,row:row,id:id};
+}
+function categoryHasRecords_(id) {
+  return ["ContasMensais","RegistrosPersonalizados"].some(name=>readObjects_(name).some(r=>String(r.categoria_id)===id));
+}
+function updateCategory(id,payload,sessionToken) {
+  requireAppSession_(sessionToken);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const t=categoryTarget_(id),p=payload||{},r=t.row;
+    const name=requiredText_(p.name,"Nome da aba"),type=requiredText_(p.recordType,"Frequência"),unit=requiredText_(p.unit,"Unidade");
+    if(!["mensal","evento"].includes(type))throw new Error("Frequência inválida.");
+    if([name,unit].some(x=>/^[=+@-]/.test(x)))throw new Error("Nome ou unidade inválidos.");
+    const photo=String(p.photoUrl||"").trim(),icon=String(p.icon||"📊").trim();
+    if(photo&&!/^https:\/\/\S+$/i.test(photo))throw new Error("A foto precisa usar HTTPS.");
+    if(/^[=+@-]/.test(icon))throw new Error("Ícone inválido.");
+    if((type!==String(r[2])||unit!==String(r[3]))&&categoryHasRecords_(t.id))throw new Error("Uma aba com lançamentos não pode mudar de unidade ou frequência. Crie outra aba.");
+    t.sheet.getRange(t.index+1,2,1,5).setValues([[name,type,unit,icon,photo]]);
+    SpreadsheetApp.flush();return {success:true};
+  }finally{lock.releaseLock();}
+}
+function deleteCategory(id,sessionToken) {
+  requireAppSession_(sessionToken);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const t=categoryTarget_(id);
+    // Exclusão lógica: não elimina registros de consumo nem a referência histórica.
+    t.sheet.getRange(t.index+1,7).setValue("EXCLUIDA");
+    SpreadsheetApp.flush();return {success:true};
+  }finally{lock.releaseLock();}
 }
