@@ -171,7 +171,9 @@ function loadAppData(){
  }).withFailureHandler(function(e){renderLogin();showError(e);}).getInitialData(sessionToken);
 }
 function renderLogin(){
- document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">CONSUMO EM DIAS</div><h1>Aplicativo bloqueado</h1><p>Digite sua senha para acessar seus consumos e registros.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Senha do aplicativo</label><input name="password" type="password" autocomplete="current-password" minlength="6" required autofocus></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Desbloquear</button></form></section></div>';
+ const nativeEnabled=!!(window.MeuConsumoNative&&window.MeuConsumoNative.isEnabled());
+ const biometricButton=nativeEnabled?'<div class="footnote" style="text-align:center;margin:13px 0 8px">OU</div><button type="button" class="btn secondary" onclick="unlockWithBiometric()">Entrar com digital</button>':"";
+ document.getElementById("auth-root").innerHTML='<div class="auth-screen"><section class="auth-card"><div class="auth-mark">📊</div><div class="eyebrow">MEUCONSUMO</div><h1>Aplicativo bloqueado</h1><p>Digite sua senha ou use a impressão digital cadastrada neste aparelho.</p><form onsubmit="submitLogin(event)"><div class="field"><label>Senha do aplicativo</label><input name="password" type="password" autocomplete="current-password" minlength="6" required autofocus></div><div class="auth-error" id="auth-error"></div><button class="btn" type="submit">Desbloquear</button></form>'+biometricButton+'</section></div>';
  const input=document.querySelector('#auth-root input[name="password"]');if(input)input.focus();
 }
 function submitLogin(ev){
@@ -381,7 +383,66 @@ function submitProfile(ev){
 }
 function openSecurityPanel(){
  const configured=securityStatus.passwordConfigured;
- showModal("Segurança",'<div class="setting-row"><div><div class="setting-title">Senha do aplicativo</div><div class="setting-desc">'+(configured?"Sua senha está configurada.":"Crie uma senha para proteger o acesso.")+'</div></div><button class="btn secondary" onclick="closeModal();openPasswordModal()">'+(configured?"Alterar":"Criar")+'</button></div><div class="setting-row"><div><div class="setting-title">Impressão digital</div><div class="setting-desc">A autenticação biométrica ainda não está disponível nesta versão web.</div></div><span class="pill">Indisponível</span></div>'+(configured?'<div class="form-actions"><button class="btn secondary" onclick="closeModal();lockApp()">Bloquear aplicativo</button></div>':""));
+ const nativeAvailable=!!(window.MeuConsumoNative&&window.MeuConsumoNative.isAvailable());
+ const nativeEnabled=!!(window.MeuConsumoNative&&window.MeuConsumoNative.isEnabled());
+ const serverEnabled=!!securityStatus.biometricConfigured;
+ let bioDescription="";
+ let bioAction="";
+ if(!window.MeuConsumoNative){
+  bioDescription="A digital está disponível na versão Android instalada no celular.";
+ }else if(!nativeAvailable){
+  bioDescription=window.MeuConsumoNative.availabilityMessage();
+ }else if(nativeEnabled&&serverEnabled){
+  bioDescription="Impressão digital ativada neste aparelho. Use-a para desbloquear o aplicativo.";
+  bioAction='<button class="btn secondary" onclick="disableBiometricLogin()">Desativar</button>';
+ }else{
+  bioDescription="Ative a impressão digital já cadastrada nas configurações de segurança do celular.";
+  bioAction='<button class="btn" onclick="enableBiometricLogin()">Cadastrar digital</button>';
+ }
+ showModal("Segurança",'<div class="setting-row"><div><div class="setting-title">Senha do aplicativo</div><div class="setting-desc">'+(configured?"Sua senha está configurada.":"Crie uma senha para proteger o acesso.")+'</div></div><button class="btn secondary" onclick="closeModal();openPasswordModal()">'+(configured?"Alterar":"Criar")+'</button></div><div class="setting-row"><div style="flex:1"><div class="setting-title">Impressão digital</div><div class="setting-desc">'+bioDescription+'</div></div>'+(bioAction||'<span class="pill">Android</span>')+'</div>'+(configured?'<div class="form-actions"><button class="btn secondary" onclick="closeModal();lockApp()">Bloquear aplicativo</button></div>':"")+'<p class="footnote">A impressão digital é confirmada pelo Android. O MeuConsumo não recebe nem armazena sua impressão digital.</p>');
+}
+function enableBiometricLogin(){
+ if(!window.MeuConsumoNative){showToast("Instale a versão Android do MeuConsumo para cadastrar a digital.");return;}
+ if(!sessionToken){showToast("Entre com sua senha antes de ativar a digital.");return;}
+ if(!window.MeuConsumoNative.isAvailable()){showToast(window.MeuConsumoNative.availabilityMessage());return;}
+ window.MeuConsumoNative.enableBiometric();
+}
+function onNativeBiometricSecretCreated(secret){
+ google.script.run.withSuccessHandler(function(){
+  securityStatus.biometricConfigured=true;
+  closeModal();
+  showToast("Impressão digital ativada neste aparelho.");
+  openSecurityPanel();
+ }).withFailureHandler(function(e){
+  if(window.MeuConsumoNative)window.MeuConsumoNative.clearBiometric();
+  showError(e);
+ }).registerBiometricDevice(secret,sessionToken);
+}
+function unlockWithBiometric(){
+ if(!window.MeuConsumoNative||!window.MeuConsumoNative.isEnabled()){showToast("Cadastre sua digital nas configurações de Segurança.");return;}
+ window.MeuConsumoNative.authenticateBiometric();
+}
+function onNativeBiometricSecret(secret){
+ google.script.run.withSuccessHandler(function(r){
+  sessionToken=r.sessionToken||"";
+  loadAppData();
+ }).withFailureHandler(function(e){
+  const msg=e&&e.message?e.message:String(e);
+  showToast(msg);
+  renderLogin();
+ }).loginAppWithBiometric(secret);
+}
+function onNativeBiometricError(message){
+ showToast(message||"Não foi possível autenticar com a digital.");
+}
+function disableBiometricLogin(){
+ if(!sessionToken){showToast("Entre com sua senha antes de desativar a digital.");return;}
+ google.script.run.withSuccessHandler(function(){
+  if(window.MeuConsumoNative)window.MeuConsumoNative.clearBiometric();
+  securityStatus.biometricConfigured=false;
+  showToast("Impressão digital desativada.");
+  openSecurityPanel();
+ }).withFailureHandler(showError).disableBiometricDevice(sessionToken);
 }
 function openThemePanel(){
  const theme=(appData.settings&&appData.settings.tema)||"dark";

@@ -42,7 +42,7 @@ jobs:
       - name: Publicar APK como artefato
         uses: actions/upload-artifact@v4
         with:
-          name: consumo-em-dias-apk
+          name: meuconsumo-android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -50,8 +50,8 @@ jobs:
       - name: Publicar APK para download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.3.0-teste
-          name: MeuConsumo Android v1.3.0 (teste)
+          tag_name: android-v1.4.0-teste
+          name: MeuConsumo Android v1.4.0 (teste)
           prerelease: true
           overwrite_files: true
           files: android/app/build/outputs/apk/debug/app-debug.apk

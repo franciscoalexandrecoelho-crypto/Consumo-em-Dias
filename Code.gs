@@ -18,13 +18,13 @@ function doGet() {
       .replace(/__APP_VERSION__/g, version);
 
     return HtmlService.createHtmlOutput(html)
-      .setTitle("Consumo em Dias")
+      .setTitle("MeuConsumo")
       .addMetaTag("viewport", "width=device-width, initial-scale=1, maximum-scale=1");
   } catch (error) {
     const message = String(error && error.message ? error.message : error);
     return HtmlService.createHtmlOutput(
       '<main style="font-family:Arial;padding:24px;max-width:600px;margin:auto">' +
-      '<h2>Consumo em Dias</h2><p>Não foi possível carregar a interface.</p>' +
+      '<h2>MeuConsumo</h2><p>Não foi possível carregar a interface.</p>' +
       '<p>Confira se o repositório GitHub está público e se os arquivos existem na branch main.</p>' +
       '<small>' + escapeHtml_(message) + '</small></main>'
     ).setTitle("Configuração do Consumo em Dias");
@@ -245,9 +245,48 @@ function getSecurityStatus() {
   const props = PropertiesService.getUserProperties();
   return {
     passwordConfigured: !!props.getProperty("APP_PASSWORD_HASH"),
-    biometricAvailable: false,
-    biometricMessage: "A biometria do aparelho não é suportada com segurança dentro do endereço atual do Apps Script."
+    biometricConfigured: !!props.getProperty("APP_BIOMETRIC_HASH")
   };
+}
+
+/** Registra o segredo exclusivo deste aparelho após a autenticação biométrica nativa. */
+function registerBiometricDevice(deviceSecret, sessionToken) {
+  requireAppSession_(sessionToken);
+  const hash = hashBiometricSecret_(deviceSecret);
+  PropertiesService.getUserProperties().setProperty("APP_BIOMETRIC_HASH", hash);
+  return { success: true };
+}
+
+/** Autentica um aparelho que já foi autorizado pelo usuário. */
+function loginAppWithBiometric(deviceSecret) {
+  const props = PropertiesService.getUserProperties();
+  const storedHash = props.getProperty("APP_BIOMETRIC_HASH");
+  const suppliedHash = hashBiometricSecret_(deviceSecret);
+  if (!storedHash || storedHash !== suppliedHash) {
+    throw new Error("A digital não está autorizada para este aparelho. Entre com sua senha.");
+  }
+  return { success: true, sessionToken: createAppSession_() };
+}
+
+/** Remove a autorização biométrica do aparelho e do Apps Script. */
+function disableBiometricDevice(sessionToken) {
+  requireAppSession_(sessionToken);
+  PropertiesService.getUserProperties().deleteProperty("APP_BIOMETRIC_HASH");
+  return { success: true };
+}
+
+/** Guarda somente o hash do segredo; o segredo original fica protegido no Android Keystore. */
+function hashBiometricSecret_(secret) {
+  secret = String(secret || "");
+  if (!/^[A-Za-z0-9+/=_-]{40,64}$/.test(secret)) {
+    throw new Error("Não foi possível validar a autorização biométrica.");
+  }
+  const digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    secret,
+    Utilities.Charset.UTF_8
+  );
+  return Utilities.base64EncodeWebSafe(digest);
 }
 
 /** Abre uma sessão sem senha somente enquanto o usuário ainda não configurou uma. */

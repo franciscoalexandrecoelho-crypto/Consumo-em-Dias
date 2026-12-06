@@ -32,7 +32,7 @@ Abas: Configuracoes, Categorias, ContasMensais, Veiculos, Abastecimentos, Regist
 7. Em **Implantar > Gerenciar implantações**, edite a implantação existente, escolha **Nova versão** e clique em **Implantar**.
 8. Mantenha o acesso restrito à sua conta Google.
 
-## Recursos da versão 1.3.0
+## Recursos da versão 1.4.0
 
 - Abas mensais iniciais para Enel (kWh) e Cagece (m³).
 - Cálculo de consumo médio diário, custo diário e custo por unidade.
@@ -58,4 +58,10 @@ Alterações no backend `Code.gs` exigem atualizar o código do projeto Apps Scr
 
 ## Biometria
 
-A impressão digital ainda não foi ativada. O endereço atual do Apps Script não oferece uma origem própria que permita garantir o fluxo biométrico WebAuthn. A interface informa essa limitação em vez de apresentar um botão de biometria que não autentique corretamente.
+- O APK Android usa `BiometricPrompt` e o leitor de impressão digital cadastrado nas configurações do celular.
+- A autorização é vinculada ao aparelho: o segredo de autenticação é criptografado com uma chave do Android Keystore que exige autenticação biométrica para cada uso.
+- O Apps Script armazena somente o hash desse segredo e cria uma sessão após validar a digital.
+- O usuário ativa ou desativa a função em Configurações > Segurança; a senha do aplicativo continua disponível como alternativa.
+- Se o aparelho não tiver uma digital cadastrada, cadastre-a em Configurações do Android > Segurança antes de ativar o recurso no MeuConsumo.
+
+**Importante:** depois de atualizar este repositório, cole também o novo `Code.gs` no projeto Google Apps Script e publique uma nova versão da implantação para ativar a validação biométrica no servidor.

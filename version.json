@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "releaseDate": "2026-12-06",
-  "notes": "Novo painel MeuConsumo com identidade visual preta e vermelha, cartões de energia, água e combustível, resumo mensal, navegação inferior com Nova Aba e configurações reorganizadas."
+  "notes": "Autenticação por impressão digital no Android, com chave protegida pelo Android Keystore, cadastro/desativação em Segurança e senha alternativa."
 }
