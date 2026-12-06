@@ -65,3 +65,21 @@ Alterações no backend `Code.gs` exigem atualizar o código do projeto Apps Scr
 - Se o aparelho não tiver uma digital cadastrada, cadastre-a em Configurações do Android > Segurança antes de ativar o recurso no MeuConsumo.
 
 **Importante:** depois de atualizar este repositório, cole também o novo `Code.gs` no projeto Google Apps Script e publique uma nova versão da implantação para ativar a validação biométrica no servidor.
+
+
+## Atualizações Android por cima da versão instalada
+
+O aplicativo mantém sempre o mesmo identificador Android (`com.consumoemdias.app`) e usa uma chave de assinatura permanente. Cada compilação no GitHub Actions recebe um `versionCode` crescente, para que o Android aceite a atualização sem desinstalar a versão anterior.
+
+**Configuração única da assinatura:**
+
+1. No GitHub, abra **Settings > Secrets and variables > Actions**.
+2. Crie o segredo `ANDROID_KEYSTORE_PASSWORD` com uma senha forte e exclusiva. Não compartilhe essa senha no chat nem a coloque no código.
+3. Em **Actions**, execute o workflow **Prepare permanent signing key** uma única vez.
+4. Baixe o artefato `meuconsumo-signing-key-base64`, abra `ANDROID_KEYSTORE_BASE64.txt` e copie todo o conteúdo.
+5. Volte a **Settings > Secrets and variables > Actions** e crie o segredo `ANDROID_KEYSTORE_BASE64` com o conteúdo copiado.
+6. Execute **Build Android APK**. As próximas compilações serão assinadas com a mesma chave.
+
+**Migração única:** os APKs de teste anteriores foram assinados com chaves temporárias criadas nos ambientes descartáveis do GitHub Actions. O Android não permite trocar a assinatura durante uma atualização. Por isso, será necessário desinstalar uma última vez a versão de teste atual e instalar o primeiro APK assinado permanentemente. Os registros guardados no Google Planilhas permanecem preservados. Depois dessa migração, não será necessário desinstalar para atualizar.
+
+**Nunca execute novamente o workflow de geração da chave depois de configurar a assinatura.** Guarde os dois segredos; perder a chave permanente impede futuras atualizações por cima da instalação.
