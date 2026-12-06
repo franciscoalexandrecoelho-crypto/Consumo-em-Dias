@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "releaseDate": "2026-12-06",
-  "notes": "Central de veículos na tela inicial com cadastro de várias motos, carros e outros veículos, cartões individuais e navegação de retorno."
+  "notes": "Garagem de veículos com cartões individuais, cadastro, edição e exclusão de veículos, preservando abastecimentos e relatórios."
 }

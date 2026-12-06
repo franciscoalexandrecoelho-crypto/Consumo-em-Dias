@@ -107,14 +107,16 @@ function getInitialData(sessionToken) {
     allCategories: fixedCategories.concat(customCategories),
     monthlyBills: readObjects_("ContasMensais"),
     vehicles: readObjects_("Veiculos").filter(function(row) {
-      return String(row.ativo).toUpperCase() !== "FALSE";
+      return !["FALSE","EXCLUIDA"].includes(String(row.ativo).toUpperCase());
     }),
+    allVehicles: readObjects_("Veiculos"),
     refuelings: readObjects_("Abastecimentos"),
     customRecords: readObjects_("RegistrosPersonalizados"),
     settings: getSettings_(),
     appVersion: getRemoteVersion_(),
     recordActions: true,
-    categoryActions: true
+    categoryActions: true,
+    vehicleActions: true
   };
 }
 
@@ -183,13 +185,11 @@ function createCategory(payload, sessionToken) {
 function createVehicle(payload, sessionToken) {
   requireAppSession_(sessionToken);
   payload = payload || {};
-  const name = requiredText_(payload.name, "Nome do veículo");
+  const fields = vehicleFields_(payload);
   const id = "veh_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
 
   appendRow_("Veiculos", [
-    id, name, String(payload.type || "moto"), String(payload.brand || ""),
-    String(payload.model || ""), String(payload.year || ""),
-    String(payload.plate || ""), String(payload.photoUrl || ""), true
+    id, ...fields, true
   ]);
   return { success: true, id: id };
 }
@@ -206,7 +206,7 @@ function saveRefueling(payload, sessionToken) {
     typeof payload.odometer === "undefined" ? "" : nonNegativeNumber_(payload.odometer, "Quilometragem");
 
   const vehicleExists = readObjects_("Veiculos").some(function(row) {
-    return String(row.veiculo_id) === vehicleId;
+    return String(row.veiculo_id) === vehicleId && !["FALSE","EXCLUIDA"].includes(String(row.ativo).toUpperCase());
   });
   if (!vehicleExists) throw new Error("Veículo não encontrado.");
 
@@ -814,6 +814,44 @@ function deleteCategory(id,sessionToken) {
     const t=categoryTarget_(id);
     // Exclusão lógica: não elimina registros de consumo nem a referência histórica.
     t.sheet.getRange(t.index+1,7).setValue("EXCLUIDA");
+    SpreadsheetApp.flush();return {success:true};
+  }finally{lock.releaseLock();}
+}
+
+/** Dados cadastrais de veículos. Os abastecimentos permanecem vinculados ao ID. */
+function vehicleFields_(p) {
+  p=p||{};
+  const name=requiredText_(p.name,"Nome do veículo"),type=String(p.type||"moto").trim();
+  if(!["moto","carro","outro"].includes(type))throw new Error("Tipo de veículo inválido.");
+  const fields=[name,type,String(p.brand||"").trim(),String(p.model||"").trim(),String(p.year||"").trim(),String(p.plate||"").trim(),String(p.photoUrl||"").trim()];
+  if(fields.some(x=>/^[=+@-]/.test(x)))throw new Error("Dados do veículo inválidos.");
+  if(fields[6]&&!/^https:\/\/\S+$/i.test(fields[6]))throw new Error("A foto precisa usar HTTPS.");
+  return fields;
+}
+function vehicleTarget_(id) {
+  id=requiredText_(id,"Veículo");
+  const sheet=getSheet_("Veiculos"), rows=sheet.getDataRange().getValues(), matches=[];
+  rows.forEach((r,i)=>{if(i>0&&String(r[0])===id)matches.push(i);});
+  if(matches.length!==1)throw new Error("Veículo não encontrado ou duplicado.");
+  const index=matches[0];
+  if(["FALSE","EXCLUIDA"].includes(String(rows[index][8]).toUpperCase()))throw new Error("Este veículo não está ativo.");
+  return {sheet,index};
+}
+function updateVehicle(id,payload,sessionToken) {
+  requireAppSession_(sessionToken);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const t=vehicleTarget_(id),fields=vehicleFields_(payload);
+    t.sheet.getRange(t.index+1,2,1,7).setValues([fields]);
+    SpreadsheetApp.flush();return {success:true};
+  }finally{lock.releaseLock();}
+}
+function deleteVehicle(id,sessionToken) {
+  requireAppSession_(sessionToken);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const t=vehicleTarget_(id);
+    t.sheet.getRange(t.index+1,9).setValue("EXCLUIDA");
     SpreadsheetApp.flush();return {success:true};
   }finally{lock.releaseLock();}
 }
