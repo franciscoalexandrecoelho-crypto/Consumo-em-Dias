@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${ANDROID_KEYSTORE_BASE64}" || -z "${ANDROID_KEYSTORE_PASSWORD}" ]]; then
-            echo "::error::Configure os segredos ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_PASSWORD. Consulte o workflow Prepare permanent signing key."
+            echo "::error::Configure os segredos ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_PASSWORD usando o arquivo de configuração segura fornecido no ChatGPT."
             exit 1
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/meuconsumo-permanent-signing.p12"
@@ -48,13 +48,13 @@ jobs:
 
       - name: Compilar APK de atualização
         working-directory: android
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleRelease
 
       - name: Publicar APK como artefato
         uses: actions/upload-artifact@v4
         with:
           name: meuconsumo-update-${{ github.run_number }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -62,7 +62,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-update-${{ github.run_number }}
-          name: MeuConsumo Android 1.4.2 (atualização ${{ github.run_number }})
+          name: MeuConsumo Android 1.4.2 (atualização assinada ${{ github.run_number }})
           prerelease: true
           overwrite_files: true
           files: android/app/build/outputs/apk/debug/app-debug.apk
