@@ -13,8 +13,11 @@ permissions:
 
 jobs:
   build:
-    name: Compile Consumo em Dias APK
+    name: Compilar atualização assinada do MeuConsumo
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     steps:
       - name: Baixar o código
         uses: actions/checkout@v4
@@ -35,14 +38,27 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Compilar APK de teste
+      - name: Preparar e validar assinatura permanente
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" || -z "${ANDROID_KEYSTORE_PASSWORD}" ]]; then
+            echo "::error::Configure os segredos ANDROID_KEYSTORE_BASE64 e ANDROID_KEYSTORE_PASSWORD. Consulte o workflow Prepare permanent signing key."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/meuconsumo-permanent-signing.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias meuconsumo >/dev/null
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Compilar APK de atualização
         working-directory: android
         run: gradle --no-daemon assembleDebug
 
       - name: Publicar APK como artefato
         uses: actions/upload-artifact@v4
         with:
-          name: meuconsumo-android-apk
+          name: meuconsumo-update-${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -50,8 +66,8 @@ jobs:
       - name: Publicar APK para download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.4.1-teste
-          name: MeuConsumo Android v1.4.1 (teste)
+          tag_name: android-update-${{ github.run_number }}
+          name: MeuConsumo Android 1.4.2 (atualização ${{ github.run_number }})
           prerelease: true
           overwrite_files: true
           files: android/app/build/outputs/apk/debug/app-debug.apk
