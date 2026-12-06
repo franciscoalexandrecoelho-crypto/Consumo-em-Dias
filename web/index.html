@@ -305,7 +305,7 @@ function settingsOption(icon,title,description,action){
 function drawManage(){
  const cats=appData.allCategories||appData.categories||[];
  let h='<div class="page-heading"><h1>Suas abas</h1></div><div class="subline">Adicione categorias e controle quais aparecem no painel.</div><div class="section-head"><h2>Categorias cadastradas</h2><button onclick="openCategoryModal()">+ Adicionar</button></div><section class="card">';
- if(cats.length){cats.forEach(function(c){const active=String(c.ativo).toUpperCase()!=="FALSE";h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" onclick="openPhotoModal(\\''+attr(c.categoria_id)+'\\')">Foto</button><button class="btn secondary" onclick="toggleCategory(&quot;'+attr(c.categoria_id)+'&quot;,'+(!active)+')">'+(active?"Desativar":"Reativar")+'</button></div></div>';});}
+ if(cats.length){cats.forEach(function(c){const active=String(c.ativo).toUpperCase()!=="FALSE";h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" onclick="openPhotoModal(&quot;'+attr(c.categoria_id)+'&quot;)">Foto</button><button class="btn secondary" onclick="toggleCategory(&quot;'+attr(c.categoria_id)+'&quot;,'+(!active)+')">'+(active?"Desativar":"Reativar")+'</button></div></div>';});}
  else h+='<div class="setting-desc">Nenhuma aba cadastrada.</div>';
  h+='</section><div class="section-head"><h2>Veículos</h2><button onclick="openVehicleModal()">+ Adicionar</button></div><section class="card">';
  if(appData.vehicles.length){appData.vehicles.forEach(function(v){h+='<div class="setting-row"><div><div class="setting-title">'+escapeHtml(v.nome)+'</div><div class="setting-desc">'+escapeHtml([v.marca,v.modelo,v.ano].filter(Boolean).join(" "))+'</div></div><span class="pill">Ativo</span></div>';});}
@@ -367,7 +367,7 @@ function getLocalProfile(){
  try{return JSON.parse(localStorage.getItem("meuconsumo_profile")||"{}");}catch(e){return {};}
 }
 function openQuickMenu(){
- showModal("Menu MeuConsumo",'<div class="list"><button class="list-item" onclick="closeModal();navigate(\\'home\\')">⌂ &nbsp; Início</button><button class="list-item" onclick="closeModal();navigate(\\'history\\')">▥ &nbsp; Relatórios</button><button class="list-item" onclick="closeModal();openCategoryModal()">＋ &nbsp; Nova aba</button><button class="list-item" onclick="closeModal();navigate(\\'settings\\')">⚙ &nbsp; Configurações</button></div>');
+ showModal("Menu MeuConsumo",'<div class="list"><button class="list-item" onclick="closeModal();navigate(&quot;home&quot;)">⌂ &nbsp; Início</button><button class="list-item" onclick="closeModal();navigate(&quot;history&quot;)">▥ &nbsp; Relatórios</button><button class="list-item" onclick="closeModal();openCategoryModal()">＋ &nbsp; Nova aba</button><button class="list-item" onclick="closeModal();navigate(&quot;settings&quot;)">⚙ &nbsp; Configurações</button></div>');
 }
 function openProfileModal(){
  const p=getLocalProfile();
@@ -385,7 +385,7 @@ function openSecurityPanel(){
 }
 function openThemePanel(){
  const theme=(appData.settings&&appData.settings.tema)||"dark";
- showModal("Tema do aplicativo",'<p class="setting-desc">Escolha as cores que deseja utilizar.</p><div class="form-actions"><button class="btn '+(theme==="dark"?"":"secondary")+'" onclick="changeTheme(\\'dark\\');closeModal()">Escuro</button><button class="btn '+(theme==="light"?"":"secondary")+'" onclick="changeTheme(\\'light\\');closeModal()">Claro</button></div>');
+ showModal("Tema do aplicativo",'<p class="setting-desc">Escolha as cores que deseja utilizar.</p><div class="form-actions"><button class="btn '+(theme==="dark"?"":"secondary")+'" onclick="changeTheme(&quot;dark&quot;);closeModal()">Escuro</button><button class="btn '+(theme==="light"?"":"secondary")+'" onclick="changeTheme(&quot;light&quot;);closeModal()">Claro</button></div>');
 }
 function openFeaturesModal(){
  showModal("Funções do Aplicativo",'<form onsubmit="saveFeatureSettings(event)"><div class="setting-row"><label><input name="vehicles" type="checkbox" style="width:auto" '+(readLocalPref("feature_vehicles",true)?"checked":"")+'> Controle de combustível e veículos</label></div><div class="setting-row"><label><input name="reports" type="checkbox" style="width:auto" '+(readLocalPref("feature_reports",true)?"checked":"")+'> Relatórios e histórico</label></div><div class="setting-row"><label><input name="custom" type="checkbox" style="width:auto" '+(readLocalPref("feature_custom",true)?"checked":"")+'> Categorias personalizadas</label></div><p class="footnote">Desativar um recurso apenas oculta sua área no painel; os registros salvos não são apagados.</p><div class="form-actions"><button type="button" class="btn secondary" onclick="closeModal()">Cancelar</button><button class="btn" type="submit">Salvar</button></div></form>');
