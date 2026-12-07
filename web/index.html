@@ -191,7 +191,7 @@ function isFixedCategory(id){return FIXED_CATEGORIES.some(c=>c.categoria_id===St
 function normalizeAppData(d){
  if(!d||typeof d!=="object")throw new Error("Não foi possível receber os dados da planilha.");
  const all=Array.isArray(d.allCategories)?d.allCategories:[], active=Array.isArray(d.categories)?d.categories:[];
- const fixed=FIXED_CATEGORIES.map(base=>{const existing=all.concat(active).find(c=>c&&String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||{};return Object.assign({},base,existing,{categoria_id:base.categoria_id,tipo_registro:"mensal",unidade:base.unidade,nome:existing.nome||base.nome});});
+ const fixed=FIXED_CATEGORIES.map(base=>{const existing=all.concat(active).find(c=>c&&String(c.categoria_id).trim().toLowerCase()===base.categoria_id)||{};return Object.assign({},base,existing,{categoria_id:base.categoria_id,tipo_registro:"mensal",unidade:base.unidade,nome:base.nome,ativo:true});});
  d.categories=fixed.filter(c=>!["FALSE","EXCLUIDA"].includes(String(c.ativo).toUpperCase())).concat(active.filter(c=>c&&!isFixedCategory(c.categoria_id)&&!["FALSE","EXCLUIDA"].includes(String(c.ativo).toUpperCase())));
  d.allCategories=fixed.concat((all.length?all:active).filter(c=>c&&!isFixedCategory(c.categoria_id)));
  ["monthlyBills","vehicles","refuelings","customRecords"].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[];});
@@ -325,8 +325,8 @@ function drawHome(){
  const events=appData.categories.filter(c=>String(c.tipo_registro)!=="mensal");
  const ordered=FIXED_CATEGORIES.map(base=>appData.categories.find(c=>String(c.categoria_id).trim().toLowerCase()===base.categoria_id)).filter(Boolean);
  let h='<div class="grid dashboard-grid">';
- ordered.forEach(c=>{h+=customTabCard(c,dashboardMonthlyCard(c,month));});
- if(hubSettings().active)h+=hubTabCard(month);
+ ordered.forEach(c=>{h+=dashboardMonthlyCard(c,month);});
+ h+=dashboardVehiclesHubCard(month);
  h+='<button class="service-card add-card" onclick="openCategoryModal()"><span class="plus">+</span><strong>Adicionar Aba</strong><span class="service-meta">Criar nova função</span></button></div>';
  const customMonthly=monthly.filter(c=>!isFixedCategory(c.categoria_id));
  if(customMonthly.length&&readLocalPref("feature_custom",true)){h+='<div class="section-head"><h2>Outras abas mensais</h2></div><div class="grid">';customMonthly.forEach(c=>{h+=customTabCard(c,dashboardMonthlyCard(c,month));});h+='</div>';}
@@ -366,7 +366,7 @@ function dashboardMonthlyCard(c,month){
 
 function hubSettings(){
  const s=appData.settings||{};
- return {name:s.vehicles_hub_name||"Veículos",photo:s.vehicles_hub_photo||"",active:String(s.vehicles_hub_active).toLowerCase()!=="false"};
+ return {name:"Veículos",photo:s.vehicles_hub_photo||"",active:true};
 }
 function hubButton(action,label){
  return '<button type="button" class="btn '+(action==="delete"?"report-delete":"secondary")+'" data-hub-action="'+action+'">'+label+'</button>';
@@ -376,7 +376,7 @@ function hubTabCard(month){
 }
 function hubManageCard(){
  const hub=hubSettings();
- return '<div class="section-head"><h2>Central de veículos</h2></div><section class="card"><div class="category-manage-item"><div class="setting-title">'+escapeHtml(hub.name)+'</div><div class="setting-desc">'+(hub.active?"Aba ativa":"Aba excluída do painel")+'</div><div class="custom-tab-actions">'+(hub.active?hubButton("edit","Editar")+hubButton("delete","Excluir"):hubButton("restore","Restaurar"))+'</div></div></section>';
+ return '<div class="section-head"><h2>Central de veículos</h2></div><section class="card"><div class="category-manage-item"><div class="setting-title">'+escapeHtml(hub.name)+'</div><div class="setting-desc">'+(hub.active?"Aba ativa":"Aba excluída do painel")+'</div><div class="custom-tab-actions">'+hubButton("edit","Foto")+'</div></div></section>';
 }
 function bindHubActions(main){
  main.querySelectorAll("[data-hub-action]").forEach(btn=>btn.addEventListener("click",()=>{
@@ -570,7 +570,7 @@ function drawManage(){
  cats.forEach(c=>{
   const status=String(c.ativo).toUpperCase(),active=!["FALSE","EXCLUIDA"].includes(status);
   h+='<div class="category-manage-item"><div class="setting-title">'+escapeHtml(c.nome)+'</div><div class="setting-desc">'+(status==="EXCLUIDA"?"Aba excluída":active?"Aba ativa":"Aba desativada")+' · '+escapeHtml(c.unidade||"")+'</div><div class="custom-tab-actions">';
-  if(status==="EXCLUIDA"){h+=categoryActionButton(c,"activate","Restaurar");}else{h+=categoryActionButton(c,"photo","Foto")+categoryActionButton(c,"edit","Editar")+categoryActionButton(c,"delete","Excluir")+categoryActionButton(c,active?"deactivate":"activate",active?"Desativar":"Reativar");}
+  if(isFixedCategory(c.categoria_id)){h+=categoryActionButton(c,"photo","Foto");}else if(status==="EXCLUIDA"){h+=categoryActionButton(c,"activate","Restaurar");}else{h+=categoryActionButton(c,"photo","Foto")+categoryActionButton(c,"edit","Editar")+categoryActionButton(c,"delete","Excluir")+categoryActionButton(c,active?"deactivate":"activate",active?"Desativar":"Reativar");}
   h+='</div></div>';
  });
  h+='</section>'+hubManageCard()+'<div class="section-head"><h2>Veículos</h2><button onclick="openVehicleModal()">+ Adicionar</button></div><section class="card">';
