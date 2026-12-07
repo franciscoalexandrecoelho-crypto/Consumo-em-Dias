@@ -1,6 +1,6 @@
 {
   "appName": "MeuConsumo",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "releaseDate": "2026-12-06",
-  "notes": "Correção da tela preta: interface compactada e cache opcional com tratamento de falhas."
+  "notes": "Enel, Cagece e Veículos fixos na tela inicial, na ordem solicitada."
 }
