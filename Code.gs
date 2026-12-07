@@ -88,10 +88,10 @@ function getInitialData(sessionToken) {
     }) || {};
     return Object.assign({}, base, existing, {
       categoria_id: base.categoria_id,
-      nome: existing.nome || base.nome,
+      nome: base.nome,
       tipo_registro: "mensal",
       unidade: base.unidade,
-      ativo: Object.prototype.hasOwnProperty.call(existing,"ativo") ? existing.ativo : true
+      ativo: true
     });
   });
   const customCategories = allCategories.filter(function(row) {
@@ -407,6 +407,7 @@ function changeAppPassword(currentPassword, newPassword, sessionToken) {
 function setCategoryActive(categoryId, active, sessionToken) {
   requireAppSession_(sessionToken);
   categoryId = requiredText_(categoryId, "Categoria");
+  if(["enel","cagece"].includes(categoryId.toLowerCase())&&!active)throw new Error("Aba fixa.");
   const sheet = getSheet_("Categorias");
   const rows = sheet.getDataRange().getValues();
 
@@ -579,7 +580,7 @@ function ensureDefaultCategories_() {
       if(String(row[0])!==item[0])sheet.getRange(index+1,1).setValue(item[0]);
       if(!String(row[1]).trim())sheet.getRange(index+1,2).setValue(item[1]);
       if(String(row[2])!=="mensal"||String(row[3])!==item[3])sheet.getRange(index+1,3,1,2).setValues([[item[2],item[3]]]);
-      // Preserva a escolha de ocultar ou excluir uma aba padrão.
+      if(row[6]!==true)sheet.getRange(index+1,7).setValue(true);
     });
     SpreadsheetApp.flush();
   } finally { lock.releaseLock(); }
@@ -810,6 +811,7 @@ function updateCategory(id,payload,sessionToken) {
 }
 function deleteCategory(id,sessionToken) {
   requireAppSession_(sessionToken);
+  if(["enel","cagece"].includes(String(id).trim().toLowerCase()))throw new Error("Aba fixa.");
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try{
     const t=categoryTarget_(id);
@@ -867,7 +869,7 @@ function updateVehiclesHub(payload,sessionToken){
   const lock=LockService.getScriptLock();lock.waitLock(10000);
   try{
     const sheet=getSheet_("Configuracoes"),rows=sheet.getDataRange().getValues();
-    const fields={vehicles_hub_name:name,vehicles_hub_photo:photo,vehicles_hub_active:p.active===false?"false":"true"};
+    const fields={vehicles_hub_name:name,vehicles_hub_photo:photo,vehicles_hub_active:"true"};
     Object.keys(fields).forEach(key=>{
       const i=rows.findIndex((r,j)=>j>0&&String(r[0])===key);
       if(i>=0)sheet.getRange(i+1,2).setValue(fields[key]);
